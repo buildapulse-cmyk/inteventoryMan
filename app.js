@@ -6,6 +6,9 @@ const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const CURRENCIES = ['GHS', 'USD', 'EUR', 'GBP', 'CAD', 'AUD', 'NZD', 'NGN', 'KES', 'ZAR', 'INR', 'PHP', 'JMD', 'TTD', 'MXN', 'BRL', 'AED'];
 const PERIODS = [[7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days'], [0, 'All time']];
 
+// Where the data is: 'guest' = this browser, 'account' = online, 'loading' = finding out.
+const SIGNED_IN = KEY + '-signed-in', SITE = 'https://buildapulse-cmyk.github.io/inteventoryMan/';
+let mode = 'guest', cloud = null, user = null, shop = null, base = null, status = {}, slow = false, offered = false;
 let state, blocked = '', days = 30, filter = 'all', search = '', undo = null, toastTimer;
 
 function load() {
@@ -19,7 +22,14 @@ function load() {
     return L.emptyState();
   }
 }
-function save() {
+const copy = (s) => structuredClone(s);
+/* exact: items whose stock was typed in as a count, or true for all. See Logic.changes. */
+function save(exact) {
+  if (mode === 'account') {
+    const from = base; base = copy(state);
+    shop.push(from, base, exact).catch(notSaved);
+    return render();
+  }
   navigator.storage?.persist?.().catch(() => {}); // asks the browser not to tidy this data away
   try { localStorage.setItem(KEY, JSON.stringify(state)); }
   catch { blocked = 'The last change could not be saved in this browser. Download a backup now so you don\'t lose it.'; }
@@ -104,12 +114,22 @@ function sales() {
 }
 
 function render() {
+  $('#where').textContent = mode === 'account' ? (navigator.onLine === false ? 'Offline. Changes will upload when the internet is back.' : status.waiting ? 'Saving to your account…' : 'Saved to your account.')
+    : mode === 'guest' ? 'Your data is saved in this browser, on this device.' : '';
+  if (mode === 'loading') {
+    $('#notice').innerHTML = '';
+    $('#main').innerHTML = `<div class="empty"><h2>Opening your inventory…</h2>${slow ? '<p class="dim">This is taking longer than usual. Check your internet connection.</p><button data-act="reload">Try again</button>' : ''}</div>`;
+    return;
+  }
+  const typing = document.activeElement?.id === 'search' ? $('#search').selectionStart : null;
   const p = page();
   document.querySelectorAll('nav a').forEach((a) => (a.hash === '#' + p ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   const demo = state.items.some((i) => i.demo);
   $('#notice').innerHTML = (blocked ? `<div role="alert"><span>${esc(blocked)}</span></div>` : '') +
+    (onWeb && !user && cloud ? '<div class="signin"><span>Sign in to keep your inventory online and see it on all your devices.</span><button data-act="signin">Sign in with Google</button></div>' : '') +
     (demo ? '<div><span>These are made-up examples so you can see how it works.</span><button data-act="clear">Clear examples and start mine</button></div>' : '');
   $('#main').innerHTML = { overview, items, sales }[p]();
+  if (typing !== null && $('#search')) { $('#search').focus(); $('#search').setSelectionRange(typing, typing); }
 }
 
 function toast(text, undoFn) {
@@ -159,8 +179,13 @@ function editItem(id) {
     // Leave the exact average cost alone unless the person typed a new one.
     const typed = +f.cost.value, cost = i && typed === L.round2(i.cost) ? i.cost : typed;
     const data = { name, categoryId, cost, price: L.round2(+f.price.value), stock: +f.stock.value, low: +f.low.value };
-    if (i) Object.assign(i, data); else state.items.push({ id: L.uid(), ...data, createdAt: Date.now() });
-    close(); save(); toast(i ? 'Item saved' : `${name} added`);
+    // Only what the person changed in the form, so a change made meanwhile on another screen is not undone.
+    if (i) {
+      const live = itemById(id); if (!live || live.deleted) throw new Error('This item was deleted on another screen.');
+      const touched = { name: f.name.value !== f.name.defaultValue, categoryId: categoryId !== preset, cost: cost !== i.cost, price: data.price !== i.price, stock: f.stock.value !== f.stock.defaultValue, low: f.low.value !== f.low.defaultValue };
+      for (const k in touched) if (touched[k]) live[k] = data[k];
+    } else state.items.push({ id: L.uid(), ...data, createdAt: Date.now() });
+    close(); save(i && f.stock.value !== f.stock.defaultValue ? [id] : undefined); toast(i ? 'Item saved' : `${name} added`);
   });
   const f = dlg.querySelector('form').elements;
   const sum = () => {
@@ -209,7 +234,7 @@ function restockForm(id) {
   (f) => {
     const typed = +f.cost.value;
     L.restock(state, { itemId: id, qty: +f.qty.value, cost: typed === L.round2(i.cost) ? i.cost : typed });
-    close(); save(); toast(`${i.name}: ${count(i.stock)} in stock`);
+    close(); save(); const live = itemById(id); toast(`${live.name}: ${count(live.stock)} in stock`);
   });
 }
 
@@ -234,13 +259,15 @@ function categoriesForm() {
 function settings() {
   const list = CURRENCIES.includes(state.currency) ? CURRENCIES : [state.currency, ...CURRENCIES];
   open('Backup and settings', `<form><label>Currency<select id="set-cur" name="cur">${list.map((c) => `<option${c === state.currency ? ' selected' : ''}>${c}</option>`).join('')}</select></label>
-    <p>Your data lives only in this browser. Download an Excel backup now and then, and use it to move to another device.</p>
+    ${mode === 'account' ? `<div class="danger"><p>Signed in as <b>${esc(user.email)}</b><br><span class="small dim">Your inventory is online and shows on every device where you sign in.</span></p><button type="button" data-act="signout">Sign out</button></div>`
+    : `<p>Your data lives only in this browser. ${onWeb ? 'Sign in with Google to see it on all your devices.' : `To see it on all your devices, download a backup here, then open <a href="${SITE}">the online version</a>, sign in and restore it there.`}</p>`}
+    <p>You can also download an Excel backup to keep.</p>
     <div class="row"><button type="button" data-act="backup">Download Excel backup</button><button type="button" data-act="restore">Restore a backup</button></div>
-    <div class="danger"><p><b>Clear all data</b><br><span class="small dim">Deletes every item, category and sale from this browser and frees the space.</span></p><button type="button" class="red" data-act="wipe">Clear all data</button></div>${actions('Save')}</form>`,
+    <div class="danger"><p><b>Clear all data</b><br><span class="small dim">Deletes every item, category and sale ${mode === 'account' ? 'from your account and all your devices' : 'from this browser'} and frees the space.</span></p><button type="button" class="red" data-act="wipe">Clear all data</button></div>${actions('Save')}</form>`,
   (f) => { state.currency = f.cur.value; state.currencyChosen = true; close(); save(); });
 }
 function wipeForm() {
-  open('Clear all data?', `<form><p>This permanently deletes ${count(L.liveItems(state).length)} items, ${count(state.categories.length)} categories and ${count(state.sales.length)} sales from this browser. It cannot be undone.</p>
+  open('Clear all data?', `<form><p>This permanently deletes ${count(L.liveItems(state).length)} items, ${count(state.categories.length)} categories and ${count(state.sales.length)} sales ${mode === 'account' ? 'from your account, on every device' : 'from this browser'}. It cannot be undone.</p>
     <p>If you might want them later, download a backup first.</p><div><button type="button" data-act="backup">Download Excel backup</button></div>
     <p class="error" role="alert"></p><div class="actions"><button type="button" data-act="close">Cancel</button><button class="main red">Delete everything</button></div></form>`, wipe);
 }
@@ -249,8 +276,86 @@ function wipe() {
   // Includes any unreadable copies that were set aside.
   try { Object.keys(localStorage).filter((k) => k === KEY || k.startsWith(KEY + '-unreadable-')).forEach((k) => localStorage.removeItem(k)); } catch {}
   state = { ...L.emptyState(), currency }; blocked = ''; filter = 'all'; search = '';
-  close(); location.hash = 'items'; save(); toast('All data cleared');
+  close(); location.hash = 'items';
+  if (mode === 'account') { keepGuest(state); base = copy(state); shop.wipe(currency).catch(notSaved); render(); } else save(); toast('All data cleared');
 }
+
+/* ---- The online account ---- */
+function notSaved(e) { blocked = `The last change could not be saved to your account (${e.code || e.message}). Download a backup now so you don't lose anything, then refresh the page.`; render(); }
+const keepGuest = (s) => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {} };
+const remember = (on) => { try { if (on) localStorage.setItem(SIGNED_IN, '1'); else localStorage.removeItem(SIGNED_IN); } catch {} };
+const wasSignedIn = () => { try { return localStorage.getItem(SIGNED_IN) === '1'; } catch { return false; } };
+
+/* Back to the data in this browser, with a reason. Nothing in it has been touched. */
+function useBrowser(why) { mode = 'guest'; if (shop) shop.close(); shop = null; offered = false; state = load(); if (why) blocked = why; render(); }
+
+async function startOnline() {
+  if (!onWeb) return;
+  if (wasSignedIn()) { mode = 'loading'; setTimeout(() => { slow = true; if (mode === 'loading') render(); }, 12000); }
+  try {
+    const c = await import('./cloud.js');
+    await c.watchUser((u) => {
+      if (user && u?.uid !== user.uid) { if (!u) remember(false); return location.reload(); } // signed out, here or in another tab
+      if (u) { if (!user) openAccount(u); } else { remember(false); if (mode === 'loading') useBrowser(); }
+    });
+    cloud = c; if (mode === 'guest') render();
+  } catch { if (mode === 'loading') { slow = true; render(); } }
+}
+async function openAccount(u) {
+  user = u; remember(true); mode = 'loading'; if (dlg.open) close(); render();
+  setTimeout(() => { slow = true; if (mode === 'loading') render(); }, 12000);
+  let creating = false;
+  try {
+    shop = await cloudReady().then((c) => c.openShop('users/' + u.uid, (s, info) => {
+      status = info;
+      if (!info.exists) { // a new account, or a device that has not reached the server yet
+        if (info.confirmed && !creating) { creating = true; shop.push({ ...s, currencyChosen: false }, { ...s, currency: load().currency }).catch(failed); }
+        return;
+      }
+      state = s; base = copy(s); mode = 'account'; render();
+      if (info.confirmed && !offered) { offered = true; offerGuest(); }
+    }, failed));
+  } catch (e) { failed(e); }
+  function failed(e) {
+    if (mode === 'account') return notSaved(e);
+    useBrowser(`You are signed in, but your online storage could not be opened (${e.code || e.message}). For now, what you add is saved in this browser. Refresh the page to try again.`);
+  }
+}
+const cloudReady = () => import('./cloud.js');
+
+/* First time on a device: bring along what was already entered in this browser. */
+function offerGuest() {
+  if (dlg.open) return dlg.addEventListener('close', () => setTimeout(offerGuest), { once: true });
+  let guest = null;
+  try { const text = localStorage.getItem(KEY); if (text) guest = L.parseBackup(text); } catch { return; }
+  if (guest) L.removeExamples(guest);
+  if (!guest || !(guest.items.length || guest.categories.length || guest.sales.length)) return keepGuest(L.emptyState());
+  const n = L.liveItems(guest).length;
+  open('Add what is in this browser?', `<form><p>This browser has ${count(n)} ${n === 1 ? 'item' : 'items'} and ${count(guest.sales.length)} ${guest.sales.length === 1 ? 'sale' : 'sales'} from before you signed in. Add them to your account so they show on all your devices?</p>
+    <p class="error" role="alert"></p><div class="actions"><button type="button" data-act="close">Not now</button><button class="main">Add them</button></div></form>`, () => {
+    const from = base; state = L.combine(state, guest); base = copy(state); close(); render();
+    // The browser's copy goes only after the server has everything.
+    shop.push(from, base).then(() => { keepGuest(L.emptyState()); toast('Added to your account'); }, notSaved);
+  });
+}
+async function signIn() {
+  blocked = '';
+  try { await cloud.signIn(); } catch (e) {
+    const code = e.code || '';
+    if (/popup-closed|cancelled-popup/.test(code)) return render();
+    blocked = /popup-blocked/.test(code) ? 'Your browser blocked the Google window. Allow pop-ups for this site, then try again.'
+      : /network/.test(code) ? 'Could not reach Google. Check your internet connection, then try again.'
+      : `Google sign-in did not work (${code || e.message}).`;
+    render();
+  }
+}
+async function signOut() {
+  if (status.waiting) { dlg.querySelector('.error').textContent = 'Some changes have not been uploaded yet. Connect to the internet first, or they would be lost.'; return; }
+  shop.close(); mode = 'loading'; close(); render();
+  try { await cloud.signOut(); remember(false); } catch {}
+  location.reload();
+}
+['online', 'offline'].forEach((n) => window.addEventListener(n, () => { if (mode === 'account') render(); }));
 
 /* ---- Installing as an app ---- */
 let installPrompt = null;
@@ -282,13 +387,13 @@ $('#restore-file').onchange = async (e) => {
       try { sheets = await Xlsx.read(bytes); } catch { throw new Error('That Excel file could not be read.'); }
       next = L.fromSheets(sheets);
     } else next = L.parseBackup(new TextDecoder().decode(bytes)); // backups from the first version
-    ask('Restore this backup?', `It holds ${count(next.items.filter((i) => !i.deleted).length)} items and ${count(next.sales.length)} sales, and replaces everything here now.`, 'Restore', () => { state = next; blocked = ''; save(); toast('Backup restored'); });
+    ask('Restore this backup?', `It holds ${count(next.items.filter((i) => !i.deleted).length)} items and ${count(next.sales.length)} sales, and replaces everything here now.`, 'Restore', () => { state = next; blocked = ''; save(true); toast('Backup restored'); });
   } catch (err) { dlg.querySelector('.error').textContent = err.message; }
 };
 
 const acts = {
   sell: sellForm, edit: editItem, restock: restockForm, categories: categoriesForm, settings, close, backup,
-  wipe: wipeForm,
+  wipe: wipeForm, signin: signIn, signout: signOut, reload: () => location.reload(),
   install: async () => { if (!installPrompt) return installForm(); const p = installPrompt; installPrompt = null; await p.prompt(); },
   restore: () => $('#restore-file').click(),
   filter: (id) => { filter = id; render(); },
@@ -299,14 +404,15 @@ const acts = {
     ask(`Delete ${catName(id)}?`, n ? `Its ${n} ${n === 1 ? 'item' : 'items'} will be kept and moved to "No category", along with their past sales.` : 'Any past sales in it will show under "No category".', 'Delete category', () => { L.removeCategory(state, id); save(); categoriesForm(); }); },
   clear: () => ask('Clear the examples?', 'The made-up items and their sales go away. Anything you added yourself stays.', 'Clear examples', () => { L.removeExamples(state); filter = 'all'; search = ''; location.hash = 'items'; save(); }),
 };
-document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) acts[b.dataset.act](b.dataset.id); });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && (mode !== 'loading' || b.dataset.act === 'reload')) acts[b.dataset.act](b.dataset.id); });
 document.addEventListener('change', (e) => { if (e.target.id === 'period') { days = +e.target.value; render(); $('#period').focus(); } });
 document.addEventListener('input', (e) => { if (e.target.id === 'search') { search = e.target.value; $('#rows').innerHTML = itemRows(); } });
 window.addEventListener('hashchange', () => { render(); scrollTo(0, 0); $('#main').focus({ preventScroll: true }); });
 // Two tabs open: pick up what the other one saved, so neither overwrites the other.
-window.addEventListener('storage', (e) => { if (e.key === KEY && e.newValue) { if (dlg.open) close(); state = load(); render(); } });
+window.addEventListener('storage', (e) => { if (mode === 'guest' && e.key === KEY && e.newValue) { if (dlg.open) close(); state = load(); render(); } });
 
 state = load();
+startOnline();
 render();
 showInstall();
 }

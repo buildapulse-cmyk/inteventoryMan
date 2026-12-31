@@ -175,7 +175,7 @@
     const items = table('Items', ['Item', 'Category', 'Costs you', 'You sell at', 'In stock']), sales = table('Sales', ['Date', 'Item', 'Sold', 'Price each', 'Cost each']), cats = table('Categories', ['Category']);
     const s = emptyState(), used = new Set();
     // Copied rows in Excel carry the same hidden ID, so a repeat gets a new one.
-    const freshId = (v) => { let id = text(v); if (!id || used.has(id)) id = uid(); used.add(id); return id; };
+    const freshId = (v) => { let id = text(v); if (!/^[\w-]{1,64}$/.test(id) || used.has(id)) id = uid(); used.add(id); return id; };
     const category = (v) => {
       const name = text(v); if (!name) return { id: '' };
       let c = s.categories.find((x) => x.name.toLowerCase() === name.toLowerCase());
@@ -205,6 +205,62 @@
     return check(s);
   }
 
+  /* ---- Keeping an online copy in step ---- */
+  const dayKey = (at) => new Date(at).toISOString().slice(0, 10); // world time, so every device files a sale the same way
+
+  /* What changed between two versions of the shop, as small writes.
+     Stock is sent as "3 fewer" and not "now 7", so two devices selling at once both count.
+     exact: item ids (or true for all) whose stock the person set to a counted number. */
+  function changes(base, next, exact) {
+    const before = (list) => new Map(list.map((x) => [x.id, x]));
+    const out = { settings: null, categories: [], items: [], sales: [] };
+    if (base.currency !== next.currency || base.currencyChosen !== next.currencyChosen) out.settings = { currency: next.currency, currencyChosen: !!next.currencyChosen };
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    for (const kind of ['categories', 'sales']) {
+      const old = before(base[kind]);
+      for (const x of next[kind]) { const was = old.get(x.id); old.delete(x.id); if (!was || !same(was, x)) out[kind].push({ id: x.id, set: x }); }
+      for (const x of old.values()) out[kind].push({ id: x.id, remove: true, ...(kind === 'sales' && { at: x.at }) });
+      // A sale that moved to another day has to leave its old day.
+      if (kind === 'sales') { const was = before(base.sales); for (const x of next.sales) { const w = was.get(x.id); if (w && dayKey(w.at) !== dayKey(x.at)) out.sales.push({ id: x.id, remove: true, at: w.at }); } }
+    }
+    const old = before(base.items);
+    for (const x of next.items) {
+      const was = old.get(x.id); old.delete(x.id);
+      if (!was) { out.items.push({ id: x.id, set: { ...x }, clear: [] }); continue; }
+      const op = { id: x.id, set: {}, clear: Object.keys(was).filter((k) => x[k] === undefined && was[k] !== undefined) };
+      for (const k of Object.keys(x)) if (k !== 'stock' && x[k] !== undefined && x[k] !== was[k]) op.set[k] = x[k];
+      if (exact === true || exact?.includes(x.id)) { if (exact === true || x.stock !== was.stock) op.set.stock = x.stock; } else if (x.stock !== was.stock) op.addStock = x.stock - was.stock;
+      if (Object.keys(op.set).length || op.clear.length || op.addStock) out.items.push(op);
+    }
+    for (const id of old.keys()) out.items.push({ id, remove: true });
+    return out;
+  }
+
+  /* Turns the online records back into a shop. Half-written records are left out, not guessed at. */
+  function assemble(root, items, days) {
+    const s = emptyState(), num = (n) => typeof n === 'number' && Number.isFinite(n);
+    if (/^[A-Z]{3}$/.test(root?.currency)) s.currency = root.currency;
+    s.categories = Object.entries(root?.categories || {}).filter(([, c]) => typeof c?.name === 'string').map(([id, c]) => ({ ...c, id })).sort((a, b) => (a.id < b.id ? -1 : 1));
+    s.items = items.filter((i) => typeof i.name === 'string' && [i.cost, i.price, i.stock, i.low].every(num)).map((i) => ({ ...i, categoryId: i.categoryId || '', stock: Math.max(0, i.stock) }));
+    for (const d of days) for (const [id, x] of Object.entries(d.sales || {})) if (x && [x.qty, x.price, x.cost, x.at].every(num)) s.sales.push({ ...x, id });
+    s.sales.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+    return s;
+  }
+
+  /* Adds one shop's records to another. Anything in both keeps the first shop's version, stock included. */
+  function combine(main, extra) {
+    const s = structuredClone(main), add = structuredClone(extra), moved = new Map();
+    removeExamples(add);
+    for (const c of add.categories) {
+      const twin = s.categories.find((x) => x.id === c.id) || s.categories.find((x) => x.name.toLowerCase() === c.name.toLowerCase());
+      if (twin) moved.set(c.id, twin.id); else s.categories.push(c);
+    }
+    const items = new Set(s.items.map((i) => i.id)), sales = new Set(s.sales.map((x) => x.id));
+    for (const i of add.items) if (!items.has(i.id)) s.items.push({ ...i, categoryId: moved.get(i.categoryId) ?? i.categoryId });
+    for (const x of add.sales) if (!sales.has(x.id)) s.sales.push(x);
+    return s;
+  }
+
   /* Made-up shop so the pages are not empty on the first visit. */
   function examples(now) {
     const s = emptyState();
@@ -229,5 +285,5 @@
     return s;
   }
 
-  return { uid, round2, emptyState, priceFromMarkup, markupFromPrice, liveItems, sell, undoSale, restock, removeItem, removeCategory, removeExamples, report, parseBackup, toSheets, fromSheets, examples, DAY };
+  return { uid, round2, emptyState, priceFromMarkup, markupFromPrice, liveItems, sell, undoSale, restock, removeItem, removeCategory, removeExamples, report, parseBackup, toSheets, fromSheets, dayKey, changes, assemble, combine, examples, DAY };
 });
