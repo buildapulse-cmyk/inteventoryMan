@@ -121,6 +121,10 @@
     const bad = () => new Error('That file is not an Inventory Man backup.');
     let d;
     try { d = JSON.parse(text); } catch { throw bad(); }
+    return check(d);
+  }
+  function check(d) {
+    const bad = () => new Error('That file is not an Inventory Man backup.');
     const num = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0;
     const str = (v) => typeof v === 'string';
     const ok = d && d.version === 1 && /^[A-Z]{3}$/.test(d.currency) &&
@@ -132,6 +136,73 @@
     // The first version started in dollars without asking, so data from it moves to cedis once.
     if (!d.currencyChosen) { if (d.currency === 'USD') d.currency = 'GHS'; d.currencyChosen = true; }
     return d;
+  }
+
+  /* ---- The Excel backup: one sheet each for items, sales and categories ---- */
+  // Excel counts days since 1900 in local time.
+  const toExcelDate = (t) => (t - new Date(t).getTimezoneOffset() * 60000) / DAY + 25569;
+  const fromExcelDate = (n) => { const u = new Date(Math.round((n - 25569) * DAY)); return new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate(), u.getUTCHours(), u.getUTCMinutes(), u.getUTCSeconds(), u.getUTCMilliseconds()).getTime(); };
+  const col = (title, type, width, hidden) => ({ title, type, width, hidden });
+
+  function toSheets(s, now) {
+    const catName = new Map(s.categories.map((c) => [c.id, c.name])), itemOf = new Map(s.items.map((i) => [i.id, i]));
+    const totals = report(s, 0, now).categories;
+    return [
+      { name: 'Items', cols: [col('Item', 'text', 28), col('Category', 'text', 18), col('Costs you', 'money'), col('You sell at', 'money'), col('Profit each', 'money'), col('In stock', 'int', 10), col('Warn at', 'int', 10), col('Added', 'date'), col('Note', 'text', 12), col('Item ID', 'text', 20, true)],
+        rows: s.items.map((i) => [i.name, catName.get(i.categoryId) || '', i.cost, i.price, round2(i.price - i.cost), i.stock, i.low, i.createdAt ? toExcelDate(i.createdAt) : '', i.deleted ? 'Deleted' : i.demo ? 'Example' : '', i.id]) },
+      { name: 'Sales', cols: [col('Date', 'date'), col('Item', 'text', 28), col('Category', 'text', 18), col('Sold', 'int', 10), col('Price each', 'money'), col('Cost each', 'money'), col('Total', 'money'), col('Profit', 'money'), col('Sale ID', 'text', 20, true), col('Item ID', 'text', 20, true)],
+        rows: s.sales.map((x) => { const i = itemOf.get(x.itemId); return [toExcelDate(x.at), i ? i.name : 'Deleted item', (i && catName.get(i.categoryId)) || '', x.qty, x.price, x.cost, round2(x.qty * x.price), round2(x.qty * (x.price - x.cost)), x.id, x.itemId]; }) },
+      { name: 'Categories', cols: [col('Category', 'text', 24), col('Sold', 'int', 10), col('Sales', 'money'), col('Profit', 'money'), col('Note', 'text', 12)],
+        rows: s.categories.map((c) => { const t = totals.find((r) => r.id === c.id); return [c.name, t.units, t.revenue, t.profit, c.demo ? 'Example' : '']; }) },
+      { name: 'About', cols: [col('Inventory Man backup', 'text', 24), col('Value', 'text', 40)],
+        rows: [['Currency', s.currency], ['Backup version', 1], ['To load this back in', 'Backup and settings, then Restore a backup']] },
+    ];
+  }
+
+  /* Rebuilds the shop from the sheets, including rows the person added or changed in Excel. */
+  function fromSheets(sheets) {
+    const text = (v) => (v === undefined || v === null ? '' : String(v).trim());
+    const table = (name, needs) => {
+      const [head, ...rows] = sheets[name] || [], titles = Array.from(head || [], text);
+      if (!needs.every((n) => titles.includes(n))) throw new Error('That file is not an Inventory Man backup.');
+      return Array.from(rows, (r, n) => ({ line: n + 2, get: (t) => (titles.includes(t) ? (r || [])[titles.indexOf(t)] : undefined), empty: !(r || []).some((v) => text(v) !== '') })).filter((r) => !r.empty);
+    };
+    const number = (sheet, row, title, whole, blank) => {
+      const v = row.get(title), n = text(v) === '' ? blank : Number(v);
+      if (n === undefined || !Number.isFinite(n) || n < 0 || (whole && !Number.isInteger(n))) throw new Error(`In the ${sheet} sheet, row ${row.line}: "${title}" should be a ${whole ? 'whole ' : ''}number.`);
+      return n;
+    };
+    const items = table('Items', ['Item', 'Category', 'Costs you', 'You sell at', 'In stock']), sales = table('Sales', ['Date', 'Item', 'Sold', 'Price each', 'Cost each']), cats = table('Categories', ['Category']);
+    const s = emptyState(), used = new Set();
+    // Copied rows in Excel carry the same hidden ID, so a repeat gets a new one.
+    const freshId = (v) => { let id = text(v); if (!id || used.has(id)) id = uid(); used.add(id); return id; };
+    const category = (v) => {
+      const name = text(v); if (!name) return { id: '' };
+      let c = s.categories.find((x) => x.name.toLowerCase() === name.toLowerCase());
+      if (!c) s.categories.push(c = { id: uid(), name });
+      return c;
+    };
+    cats.forEach((r) => { const c = category(r.get('Category')); if (c.id && text(r.get('Note')) === 'Example') c.demo = true; });
+    items.forEach((r) => {
+      const name = text(r.get('Item')); if (!name) throw new Error(`In the Items sheet, row ${r.line}: the item needs a name.`);
+      const i = { id: freshId(r.get('Item ID')), name, categoryId: category(r.get('Category')).id, cost: number('Items', r, 'Costs you'), price: number('Items', r, 'You sell at'), stock: number('Items', r, 'In stock', true), low: number('Items', r, 'Warn at', true, 0) };
+      const added = r.get('Added'), note = text(r.get('Note'));
+      if (typeof added === 'number') i.createdAt = fromExcelDate(added);
+      if (note === 'Deleted') i.deleted = true;
+      if (note === 'Example') i.demo = true;
+      s.items.push(i);
+    });
+    sales.forEach((r) => {
+      const at = r.get('Date'), name = text(r.get('Item')), itemId = text(r.get('Item ID'));
+      if (typeof at !== 'number' || at < 25569) throw new Error(`In the Sales sheet, row ${r.line}: "Date" is not a date.`);
+      const qty = number('Sales', r, 'Sold', true); if (!qty) throw new Error(`In the Sales sheet, row ${r.line}: "Sold" should be 1 or more.`);
+      let item = s.items.find((i) => i.id === itemId) || s.items.find((i) => i.name.toLowerCase() === name.toLowerCase());
+      if (!item) s.items.push(item = { id: freshId(itemId), name: name || 'Deleted item', categoryId: category(r.get('Category')).id, cost: 0, price: 0, stock: 0, low: 0, deleted: true });
+      s.sales.push({ id: freshId(r.get('Sale ID')), itemId: item.id, qty, price: number('Sales', r, 'Price each'), cost: number('Sales', r, 'Cost each'), at: fromExcelDate(at) });
+    });
+    const about = (sheets.About || []).find((r) => r && text(r[0]) === 'Currency');
+    if (about && /^[A-Z]{3}$/.test(text(about[1]))) s.currency = text(about[1]);
+    return check(s);
   }
 
   /* Made-up shop so the pages are not empty on the first visit. */
@@ -158,5 +229,5 @@
     return s;
   }
 
-  return { uid, round2, emptyState, priceFromMarkup, markupFromPrice, liveItems, sell, undoSale, restock, removeItem, removeCategory, removeExamples, report, parseBackup, examples, DAY };
+  return { uid, round2, emptyState, priceFromMarkup, markupFromPrice, liveItems, sell, undoSale, restock, removeItem, removeCategory, removeExamples, report, parseBackup, toSheets, fromSheets, examples, DAY };
 });

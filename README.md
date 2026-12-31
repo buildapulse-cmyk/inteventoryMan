@@ -18,10 +18,11 @@ The pages fit phones, tablets and computers. When the site is served from a web 
 offer to install it: use **Save as an app** at the bottom of the page. It then opens from its own icon and works
 without internet. This does not work when `index.html` is opened as a file.
 
-Each device keeps its own data. Use a backup to copy it from one to another.
+Each device keeps its own data. Use a backup to copy it from one to another. The backup is an Excel file with
+your items, sales and categories; you can edit it in Excel and restore it.
 
 ## For developers
 
 Plain HTML, CSS and JavaScript. `logic.js` holds the calculations, `app.js` the pages,
-`sw.js` offline use.
+`xlsx.js` reads and writes Excel files, `sw.js` offline use.
 Run the tests with `node --test`.

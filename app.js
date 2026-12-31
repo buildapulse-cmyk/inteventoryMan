@@ -234,14 +234,14 @@ function categoriesForm() {
 function settings() {
   const list = CURRENCIES.includes(state.currency) ? CURRENCIES : [state.currency, ...CURRENCIES];
   open('Backup and settings', `<form><label>Currency<select id="set-cur" name="cur">${list.map((c) => `<option${c === state.currency ? ' selected' : ''}>${c}</option>`).join('')}</select></label>
-    <p>Your data lives only in this browser. Download a backup now and then, and use it to move to another device.</p>
-    <div class="row"><button type="button" data-act="backup">Download a backup</button><button type="button" data-act="restore">Restore a backup</button></div>
+    <p>Your data lives only in this browser. Download an Excel backup now and then, and use it to move to another device.</p>
+    <div class="row"><button type="button" data-act="backup">Download Excel backup</button><button type="button" data-act="restore">Restore a backup</button></div>
     <div class="danger"><p><b>Clear all data</b><br><span class="small dim">Deletes every item, category and sale from this browser and frees the space.</span></p><button type="button" class="red" data-act="wipe">Clear all data</button></div>${actions('Save')}</form>`,
   (f) => { state.currency = f.cur.value; state.currencyChosen = true; close(); save(); });
 }
 function wipeForm() {
   open('Clear all data?', `<form><p>This permanently deletes ${count(L.liveItems(state).length)} items, ${count(state.categories.length)} categories and ${count(state.sales.length)} sales from this browser. It cannot be undone.</p>
-    <p>If you might want them later, download a backup first.</p><div><button type="button" data-act="backup">Download a backup</button></div>
+    <p>If you might want them later, download a backup first.</p><div><button type="button" data-act="backup">Download Excel backup</button></div>
     <p class="error" role="alert"></p><div class="actions"><button type="button" data-act="close">Cancel</button><button class="main red">Delete everything</button></div></form>`, wipe);
 }
 function wipe() {
@@ -268,14 +268,20 @@ if (onWeb && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.
 
 function backup() {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' }));
-  a.download = `inventory-backup-${isoDay(Date.now())}.json`; a.click();
+  a.href = URL.createObjectURL(new Blob([Xlsx.write(L.toSheets(state, Date.now()))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  a.download = `inventory-backup-${isoDay(Date.now())}.xlsx`; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 $('#restore-file').onchange = async (e) => {
   const file = e.target.files[0]; e.target.value = ''; if (!file) return;
   try {
-    const next = L.parseBackup(await file.text());
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let next;
+    if (bytes[0] === 0x50 && bytes[1] === 0x4b) { // "PK": an Excel file
+      let sheets;
+      try { sheets = await Xlsx.read(bytes); } catch { throw new Error('That Excel file could not be read.'); }
+      next = L.fromSheets(sheets);
+    } else next = L.parseBackup(new TextDecoder().decode(bytes)); // backups from the first version
     ask('Restore this backup?', `It holds ${count(next.items.filter((i) => !i.deleted).length)} items and ${count(next.sales.length)} sales, and replaces everything here now.`, 'Restore', () => { state = next; blocked = ''; save(); toast('Backup restored'); });
   } catch (err) { dlg.querySelector('.error').textContent = err.message; }
 };
