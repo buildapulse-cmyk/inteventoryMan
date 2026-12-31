@@ -8,8 +8,8 @@ const CURRENCIES = ['GHS', 'USD', 'EUR', 'GBP', 'CAD', 'AUD', 'NZD', 'NGN', 'KES
 const PERIODS = [[7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days'], [0, 'All time']];
 
 // Where the data is: 'guest' = this browser, 'account' = online, 'loading' = finding out.
-const SIGNED_IN = KEY + '-signed-in', SITE = 'https://buildapulse-cmyk.github.io/inteventoryMan/';
-let mode = 'guest', cloud = null, user = null, shop = null, base = null, status = {}, slow = false, offered = false;
+const SIGNED_IN = KEY + '-signed-in', NO_ACCOUNT = KEY + '-no-account', SITE = 'https://buildapulse-cmyk.github.io/inteventoryMan/';
+let mode = 'guest', cloud = null, user = null, shop = null, base = null, status = {}, slow = false, offered = false, googleFailed = false;
 let state, blocked = '', days = 30, filter = 'all', search = '', undo = null, toastTimer;
 
 function load() {
@@ -117,6 +117,14 @@ function sales() {
 function render() {
   $('#where').textContent = mode === 'account' ? (navigator.onLine === false ? 'Offline. Changes will upload when the internet is back.' : status.waiting ? 'Saving to your account…' : 'Saved to your account.')
     : mode === 'guest' ? 'Your data is saved in this browser, on this device.' : '';
+  const welcome = mode === 'guest' && onWeb && !user && !flag(NO_ACCOUNT);
+  document.body.classList.toggle('welcome', welcome);
+  if (welcome) {
+    const mine = state.items.filter((i) => !i.demo && !i.deleted).length;
+    $('#notice').innerHTML = blocked ? `<div role="alert"><span>${esc(blocked)}</span></div>` : '';
+    $('#main').innerHTML = window.welcomePage({ ready: !!cloud, failed: googleFailed, saved: mine ? `You have ${count(mine)} ${mine === 1 ? 'item' : 'items'} saved in this browser. Sign in and you can bring ${mine === 1 ? 'it' : 'them'} with you.` : '' });
+    return;
+  }
   if (mode === 'loading') {
     $('#notice').innerHTML = '';
     $('#main').innerHTML = `<div class="empty"><h2>Opening your inventory…</h2>${slow ? '<p class="dim">This is taking longer than usual. Check your internet connection.</p><button data-act="reload">Try again</button>' : ''}</div>`;
@@ -127,8 +135,7 @@ function render() {
   document.querySelectorAll('nav a').forEach((a) => (a.hash === '#' + p ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   const demo = state.items.some((i) => i.demo);
   $('#notice').innerHTML = (blocked ? `<div role="alert"><span>${esc(blocked)}</span></div>` : '') +
-    (onWeb && !user && cloud ? '<div class="signin"><span>Sign in to keep your inventory online and see it on all your devices.</span><button data-act="signin">Sign in with Google</button></div>' : '') +
-    (demo ? '<div><span>These are made-up examples so you can see how it works.</span><button data-act="clear">Clear examples and start mine</button></div>' : '');
+    (demo || (onWeb && !user) ? `<div><span>${demo ? 'These are made-up examples so you can see how it works.' : 'You are not signed in, so this inventory is only on this device.'}</span><span class="row">${demo ? '<button data-act="clear">Clear examples</button>' : ''}${onWeb && !user ? '<button class="main" data-act="welcome">Sign in</button>' : ''}</span></div>` : '');
   $('#main').innerHTML = { overview, items, sales }[p]();
   if (typing !== null && $('#search')) { $('#search').focus(); $('#search').setSelectionRange(typing, typing); }
 }
@@ -284,8 +291,13 @@ function wipe() {
 /* ---- The online account ---- */
 function notSaved(e) { blocked = `The last change could not be saved to your account (${e.code || e.message}). Download a backup now so you don't lose anything, then refresh the page.`; render(); }
 const keepGuest = (s) => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {} };
-const remember = (on) => { try { if (on) localStorage.setItem(SIGNED_IN, '1'); else localStorage.removeItem(SIGNED_IN); } catch {} };
-const wasSignedIn = () => { try { return localStorage.getItem(SIGNED_IN) === '1'; } catch { return false; } };
+const flags = {}; // also kept here, in case the browser refuses to store them
+function flag(key, on) {
+  if (on !== undefined) { flags[key] = on; try { if (on) localStorage.setItem(key, '1'); else localStorage.removeItem(key); } catch {} return on; }
+  try { return localStorage.getItem(key) === '1' || !!flags[key]; } catch { return !!flags[key]; }
+}
+const remember = (on) => { flag(SIGNED_IN, on); if (on) flag(NO_ACCOUNT, false); };
+const wasSignedIn = () => flag(SIGNED_IN);
 
 /* Back to the data in this browser, with a reason. Nothing in it has been touched. */
 function useBrowser(why) { mode = 'guest'; if (shop) shop.close(); shop = null; offered = false; state = load(); if (why) blocked = why; render(); }
@@ -300,7 +312,7 @@ async function startOnline() {
       if (u) { if (!user) openAccount(u); } else { remember(false); if (mode === 'loading') useBrowser(); }
     });
     cloud = c; if (mode === 'guest') render();
-  } catch { if (mode === 'loading') { slow = true; render(); } }
+  } catch { googleFailed = true; if (mode === 'loading') slow = true; render(); }
 }
 async function openAccount(u) {
   user = u; remember(true); mode = 'loading'; if (dlg.open) close(); render();
@@ -394,6 +406,8 @@ $('#restore-file').onchange = async (e) => {
 
 const acts = {
   sell: sellForm, edit: editItem, restock: restockForm, categories: categoriesForm, settings, close, backup,
+  tryit: () => { flag(NO_ACCOUNT, true); blocked = ''; location.hash = 'overview'; render(); scrollTo(0, 0); },
+  welcome: () => { flag(NO_ACCOUNT, false); render(); scrollTo(0, 0); $('.google')?.focus(); },
   wipe: wipeForm, signin: signIn, signout: signOut, reload: () => location.reload(),
   install: async () => { if (!installPrompt) return installForm(); const p = installPrompt; installPrompt = null; await p.prompt(); },
   restore: () => $('#restore-file').click(),

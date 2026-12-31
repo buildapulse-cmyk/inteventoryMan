@@ -133,3 +133,39 @@ button.main.red:hover{background:#8f1d17}
   .track span{min-width:84px}
   .actions .main{flex:1}
 }
+/* Welcome page */
+.welcome .top nav,.welcome .sell,.welcome footer{display:none}
+.welcome .top{padding-block:18px 0}
+.welcome main{padding:0;display:flex;flex-direction:column}
+.hero{flex:1;background:var(--brand);color:#fff;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:24px 56px;align-items:center;padding:28px max(16px,calc((100vw - 1180px)/2)) 40px}
+.hero h1{font-size:clamp(34px,4.6vw,54px);line-height:1.06;letter-spacing:-.01em;text-wrap:balance}
+.hero p{margin-top:18px;font-size:18px;max-width:34em}
+.hero .fine{font-size:15px;color:#dbe6ff;margin-top:14px}
+.google{display:inline-flex;align-items:center;gap:12px;margin-top:28px;min-height:54px;padding:12px 26px 12px 20px;border:0;background:#fff;color:#1f1f1f;font-size:18px;font-weight:600}
+.google:hover{background:#e8efff}
+.google:disabled{cursor:progress;color:#5c5f66}
+button.plain{min-height:44px;padding:8px 0;border:0;background:none;color:#fff;text-decoration:underline;text-underline-offset:3px}
+button.plain:hover{background:none;text-decoration-thickness:2px}
+.hero .fine .plain{min-height:0;padding:0}
+.shelves{width:100%;max-width:560px;max-height:62vh;justify-self:end;overflow:visible}
+.fly{animation:float 3.6s ease-in-out infinite alternate}
+.fly.two{animation-duration:4.4s;animation-delay:-1.5s}
+.fly.three{animation-duration:3.1s;animation-delay:-.8s}
+@keyframes float{from{transform:translate(-5px,7px)}to{transform:translate(6px,-8px)}}
+@media(prefers-reduced-motion:reduce){.fly{animation:none}}
+.points{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px 40px;padding:30px max(16px,calc((100vw - 1180px)/2)) 36px}
+.points p{color:var(--dim);margin-top:4px}
+#notice .row{gap:8px}
+@media(max-width:900px) and (orientation:portrait){
+  .hero{grid-template-columns:minmax(0,1fr);align-content:center}
+  .hero h1{font-size:clamp(32px,9vw,54px)}
+  .shelves{justify-self:center;max-height:48vh}
+  .google{min-width:300px;justify-content:center}
+}
+@media(max-width:760px){
+  .hero{grid-template-columns:minmax(0,1fr);padding-block:20px 32px}
+  .hero h1{font-size:clamp(32px,9vw,44px)}
+  .shelves{justify-self:center;max-width:400px;max-height:none}
+  .points{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:480px){.google{width:100%;justify-content:center}}

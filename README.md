@@ -26,6 +26,6 @@ your items, sales and categories; you can edit it in Excel and restore it.
 
 ## For developers
 
-Plain HTML, CSS and JavaScript. `logic.js` holds the calculations, `app.js` the pages,
+Plain HTML, CSS and JavaScript. `logic.js` holds the calculations, `app.js` the pages, `welcome.js` the page before signing in,
 `xlsx.js` reads and writes Excel files, `cloud.js` sign-in and the online copy, `sw.js` offline use.
 Run the tests with `node --test`.
