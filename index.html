@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Inventory Man</title>
+<meta name="description" content="Keep track of stock, prices, profit and best sellers.">
+<meta name="theme-color" content="#1d4fc4">
+<meta name="apple-mobile-web-app-title" content="Inventory">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <strong class="brand">Inventory Man</strong>
+  <nav aria-label="Pages">
+    <a href="#overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V4M19 20v-11"/></svg>Overview</a>
+    <a href="#items"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/></svg>Items</a>
+    <a href="#sales"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>Sales</a>
+  </nav>
+  <button class="sell" data-act="sell">Record a sale</button>
+</header>
+<div id="notice"></div>
+<main id="main" tabindex="-1"></main>
+<footer>
+  <span>Your data is saved in this browser, on this computer.</span>
+  <span class="row"><button class="link" id="install" data-act="install" hidden>Save as an app</button>
+  <button class="link" data-act="settings">Backup and settings</button></span>
+</footer>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="toast" role="status"></div>
+<input type="file" id="restore-file" accept=".json,application/json" hidden>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
