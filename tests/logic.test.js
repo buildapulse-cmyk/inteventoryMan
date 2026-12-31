@@ -12,13 +12,6 @@ const shop = () => Object.assign(L.emptyState(), {
   ],
 });
 
-test('price and markup', () => {
-  assert.equal(L.priceFromMarkup(10, 50), 15);
-  assert.equal(L.priceFromMarkup(1.99, 33), 2.65);
-  assert.equal(L.markupFromPrice(10, 15), 50);
-  assert.equal(L.markupFromPrice(0, 15), null);
-});
-
 test('a sale lowers stock and keeps its own cost and price', () => {
   const s = shop();
   L.sell(s, { itemId: 'x', qty: 4, price: 3, at: now });

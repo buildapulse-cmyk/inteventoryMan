@@ -68,7 +68,7 @@ function overview() {
   return `<div class="head"><h1>Overview</h1>${periodPicker()}</div>
   <div class="figures">
     <div>Sales<b>${money(r.total.revenue)}</b><span class="small dim">${count(r.total.units)} sold</span></div>
-    <div>Profit<b class="${r.total.profit < 0 ? 'bad' : ''}">${money(r.total.profit)}</b><span class="small dim">${r.total.revenue > 0 ? Math.round(r.total.profit / r.total.revenue * 100) + '% of sales' : 'Sales minus what items cost you'}</span></div>
+    <div>Profit<b class="${r.total.profit < 0 ? 'bad' : ''}">${money(r.total.profit)}</b><span class="small dim">Sales minus what items cost you</span></div>
     <div>In stock now<b>${count(r.stockUnits)}</b><span class="small dim">Cost you ${money(r.stockCost)}</span></div>
     <div>Running low<b class="${r.low.length ? 'bad' : ''}">${r.low.length}</b><span class="small dim">${r.low.length === 1 ? 'item to restock' : 'items to restock'}</span></div>
   </div>
@@ -176,13 +176,11 @@ function ask(title, text, ok, fn) {
 function editItem(id, sameCategory) {
   const i = id ? itemById(id) : null;
   const preset = i ? i.categoryId : sameCategory !== undefined ? sameCategory : state.categories.some((c) => c.id === filter) ? filter : state.categories[0]?.id || '';
-  const markup = i ? L.markupFromPrice(i.cost, i.price) : 50;
   openDialog(i ? 'Edit item' : 'Add an item', `<form autocomplete="off">
     <label>Item name<input id="f-name" name="name" required maxlength="100" value="${esc(i?.name || '')}"></label>
     <label>Category<select id="f-cat" name="cat"><option value="">No category</option>${state.categories.map((c) => `<option value="${esc(c.id)}"${c.id === preset ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="+new">Create a new category…</option></select></label>
     <label id="newcat" hidden>New category name<input id="f-newcat" name="newcat" maxlength="60"></label>
-    <div class="three"><label>Costs you<input id="f-cost" name="cost" ${cents} value="${i ? L.round2(i.cost) : ''}"></label>
-    <label>Markup %<input id="f-markup" name="markup" type="number" step="any" inputmode="decimal" value="${markup ?? ''}"></label>
+    <div class="two"><label>Costs you<input id="f-cost" name="cost" ${cents} value="${i ? L.round2(i.cost) : ''}"></label>
     <label>You sell at<input id="f-price" name="price" ${cents} value="${i ? i.price : ''}"></label></div>
     <p class="sum" id="sum" aria-live="polite"></p>
     <div class="two"><label>In stock now<input id="f-stock" name="stock" ${whole} min="0" value="${i ? i.stock : ''}"></label>
@@ -207,12 +205,10 @@ function editItem(id, sameCategory) {
   const f = dlg.querySelector('form').elements;
   const sum = () => {
     const has = f.cost.value !== '' && f.price.value !== '', p = +f.price.value - +f.cost.value;
-    $('#sum').textContent = !has ? 'Type what it costs you. The selling price fills in from the markup, and you can change it.'
-      : p < 0 ? `You would lose ${money(-p)} on each one.` : `You make ${money(p)} on each one sold.`;
+    $('#sum').textContent = !has ? 'Type what one costs you and what you sell it for. You will see your profit here.'
+      : p < 0 ? `You would lose ${money(-p)} on each one.` : p === 0 ? 'You make no profit at this price.' : `You make ${money(p)} on each one sold.`;
   };
-  const toPrice = () => { if (f.cost.value !== '' && f.markup.value !== '') f.price.value = Math.max(0, L.priceFromMarkup(+f.cost.value, +f.markup.value)); sum(); };
-  f.cost.oninput = toPrice; f.markup.oninput = toPrice;
-  f.price.oninput = () => { if (f.price.value !== '') f.markup.value = L.markupFromPrice(+f.cost.value, +f.price.value) ?? ''; sum(); };
+  f.cost.oninput = sum; f.price.oninput = sum;
   f.cat.onchange = () => { const n = f.cat.value === '+new'; $('#newcat').hidden = !n; f.newcat.required = n; if (n) f.newcat.focus(); };
   sum();
 }

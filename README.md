@@ -1,6 +1,6 @@
 # Inventory Man
 
-Keep track of stock, work out selling prices and profit, and see which items are flying off the shelf.
+Keep track of stock, work out your profit, and see which items are flying off the shelf.
 
 ## Open it
 

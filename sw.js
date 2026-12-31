@@ -1,7 +1,7 @@
 /* Opens the site from the copy on the device, so it starts at once, also without internet.
    VERSION changes with every release (node release.js). The browser then fetches the whole new set in the
    background, and the page switches to it when nobody is in the middle of something. */
-const VERSION = '2a86baff01';
+const VERSION = '920cb3a382';
 const CACHE = 'inventory-man-files-' + VERSION;
 // Google's Firebase code. The version is in the address, so a saved copy never goes stale.
 const SDK = 'https://www.gstatic.com/firebasejs/13.5.1/', SDK_CACHE = 'inventory-man-sdk-13.5.1';

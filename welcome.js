@@ -25,7 +25,7 @@
   /* ready: the Google code has loaded. saved: text about data already in this browser, or ''. */
   window.welcomePage = ({ ready, failed, saved }) => `<section class="hero"><div>
       <h1>See what sells.<br>Know what you earn.</h1>
-      <p>Inventory Man counts your stock, works out your prices and profit, and shows which items are flying off the shelf.</p>
+      <p>Inventory Man counts your stock, works out your profit, and shows which items are flying off the shelf.</p>
       <button class="google" data-act="signin"${ready ? '' : ' disabled'}>${google}<span>${ready || failed ? 'Sign in with Google' : 'Getting ready…'}</span></button>
       ${failed ? '<p class="fine">Google could not be reached. Check your internet connection, then <button class="plain" data-act="reload">try again</button>.</p>' : ''}
       <p class="fine">${saved || 'Your inventory stays private to your account and shows on your phone, tablet and computer.'}</p>
@@ -33,7 +33,7 @@
     </div>${picture}</section>
     <section class="points">
       <div><h2>Your own categories</h2><p>Group items your way and see how much money each group brings in.</p></div>
-      <div><h2>Prices worked out for you</h2><p>Type what an item costs you and get a selling price and the profit on each one.</p></div>
+      <div><h2>Profit worked out for you</h2><p>Type what an item costs you and what you sell it for, and see how much you make on each one.</p></div>
       <div><h2>Never caught short</h2><p>See your best sellers and about how many days of stock you have left.</p></div>
     </section>`;
 }

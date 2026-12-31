@@ -10,10 +10,6 @@
 
   const emptyState = () => ({ version: 1, currency: 'GHS', currencyChosen: true, categories: [], items: [], sales: [] });
 
-  /* Price from cost and markup, and the reverse. */
-  const priceFromMarkup = (cost, markup) => round2(cost * (1 + markup / 100));
-  const markupFromPrice = (cost, price) => (cost > 0 ? round2((price / cost - 1) * 100) : null);
-
   const liveItems = (s) => s.items.filter((i) => !i.deleted);
 
   /* Finds the item, or explains why this sale cannot be made. */
@@ -288,5 +284,5 @@
     return s;
   }
 
-  return { uid, round2, emptyState, priceFromMarkup, markupFromPrice, liveItems, sell, sellMany, find, undoSale, restock, removeItem, removeCategory, removeExamples, report, parseBackup, toSheets, fromSheets, dayKey, changes, assemble, combine, DAY };
+  return { uid, round2, emptyState, liveItems, sell, sellMany, find, undoSale, restock, removeItem, removeCategory, removeExamples, report, parseBackup, toSheets, fromSheets, dayKey, changes, assemble, combine, DAY };
 });

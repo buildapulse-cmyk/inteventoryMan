@@ -114,7 +114,6 @@ dialog form{display:grid;gap:14px;margin-top:16px}
 dialog label{display:block;font-weight:600;font-size:14px}
 dialog label input,dialog label select{font-weight:400;font-size:16px;margin-top:4px}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .sum{background:var(--soft);border-radius:8px;padding:10px 14px}
 .error{color:var(--bad);font-weight:600}
 .error:empty{display:none}
@@ -169,7 +168,6 @@ button.main.red:hover{background:#8f1d17}
   footer{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
   #toast{bottom:calc(80px + env(safe-area-inset-bottom));width:max-content}
   td .row button{flex:1}
-  .three{grid-template-columns:repeat(2,minmax(0,1fr))}
   .track{grid-template-columns:minmax(0,1fr) max-content}
   .track span{min-width:84px}
   .actions .main{flex:1}
