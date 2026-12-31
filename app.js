@@ -15,8 +15,8 @@ let state, blocked = '', days = 30, filter = 'all', search = '', undo = null, to
 function load() {
   let text = null;
   try { text = localStorage.getItem(KEY); } catch { blocked = 'This browser is not letting the site save anything. Changes will be lost when you close the page.'; }
-  if (text === null) return L.examples(Date.now());
-  try { return L.parseBackup(text); } catch {
+  if (text === null) return L.emptyState();
+  try { const s = L.parseBackup(text); L.removeExamples(s); return s; } catch {
     // Never overwrite data we could not read: keep a copy aside first.
     try { localStorage.setItem(KEY + '-unreadable-' + Date.now(), text); } catch {}
     blocked = 'Your saved data could not be read, so a copy was set aside. If you have a backup file, restore it from "Backup and settings".';
@@ -117,10 +117,11 @@ function sales() {
 function render() {
   $('#where').textContent = mode === 'account' ? (navigator.onLine === false ? 'Offline. Changes will upload when the internet is back.' : status.waiting ? 'Saving to your account…' : 'Saved to your account.')
     : mode === 'guest' ? 'Your data is saved in this browser, on this device.' : '';
-  const welcome = mode === 'guest' && onWeb && !user && !flag(NO_ACCOUNT);
+  // On the web, the inventory opens after signing in. The one exception is a browser that already holds the person's own items.
+  const mine = mode === 'guest' ? L.liveItems(state).length : 0;
+  const welcome = mode === 'guest' && onWeb && !user && !(mine && flag(NO_ACCOUNT));
   document.body.classList.toggle('welcome', welcome);
   if (welcome) {
-    const mine = state.items.filter((i) => !i.demo && !i.deleted).length;
     $('#notice').innerHTML = blocked ? `<div role="alert"><span>${esc(blocked)}</span></div>` : '';
     $('#main').innerHTML = window.welcomePage({ ready: !!cloud, failed: googleFailed, saved: mine ? `You have ${count(mine)} ${mine === 1 ? 'item' : 'items'} saved in this browser. Sign in and you can bring ${mine === 1 ? 'it' : 'them'} with you.` : '' });
     return;
@@ -133,9 +134,7 @@ function render() {
   const typing = document.activeElement?.id === 'search' ? $('#search').selectionStart : null;
   const p = page();
   document.querySelectorAll('nav a').forEach((a) => (a.hash === '#' + p ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
-  const demo = state.items.some((i) => i.demo);
-  $('#notice').innerHTML = (blocked ? `<div role="alert"><span>${esc(blocked)}</span></div>` : '') +
-    (demo || (onWeb && !user) ? `<div><span>${demo ? 'These are made-up examples so you can see how it works.' : 'You are not signed in, so this inventory is only on this device.'}</span><span class="row">${demo ? '<button data-act="clear">Clear examples</button>' : ''}${onWeb && !user ? '<button class="main" data-act="welcome">Sign in</button>' : ''}</span></div>` : '');
+  $('#notice').innerHTML = blocked ? `<div role="alert"><span>${esc(blocked)}</span></div>` : '';
   $('#main').innerHTML = { overview, items, sales }[p]();
   if (typing !== null && $('#search')) { $('#search').focus(); $('#search').setSelectionRange(typing, typing); }
 }
@@ -268,7 +267,7 @@ function settings() {
   const list = CURRENCIES.includes(state.currency) ? CURRENCIES : [state.currency, ...CURRENCIES];
   openDialog('Backup and settings', `<form><label>Currency<select id="set-cur" name="cur">${list.map((c) => `<option${c === state.currency ? ' selected' : ''}>${c}</option>`).join('')}</select></label>
     ${mode === 'account' ? `<div class="danger"><p>Signed in as <b>${esc(user.email)}</b><br><span class="small dim">Your inventory is online and shows on every device where you sign in.</span></p><button type="button" data-act="signout">Sign out</button></div>`
-    : `<p>Your data lives only in this browser. ${onWeb ? 'Sign in with Google to see it on all your devices.' : `To see it on all your devices, download a backup here, then open <a href="${SITE}">the online version</a>, sign in and restore it there.`}</p>`}
+    : `<p>Your data lives only in this browser. ${onWeb ? 'Sign in with Google to see it on all your devices.</p><p><button type="button" data-act="welcome">Sign in</button>' : `To see it on all your devices, download a backup here, then open <a href="${SITE}">the online version</a>, sign in and restore it there.`}</p>`}
     <p>You can also download an Excel backup to keep.</p>
     <div class="row"><button type="button" data-act="backup">Download Excel backup</button><button type="button" data-act="restore">Restore a backup</button></div>
     <div class="danger"><p><b>Clear all data</b><br><span class="small dim">Deletes every item, category and sale ${mode === 'account' ? 'from your account and all your devices' : 'from this browser'} and frees the space.</span></p><button type="button" class="red" data-act="wipe">Clear all data</button></div>${actions('Save')}</form>`,
@@ -400,6 +399,7 @@ $('#restore-file').onchange = async (e) => {
       try { sheets = await Xlsx.read(bytes); } catch { throw new Error('That Excel file could not be read.'); }
       next = L.fromSheets(sheets);
     } else next = L.parseBackup(new TextDecoder().decode(bytes)); // backups from the first version
+    L.removeExamples(next);
     ask('Restore this backup?', `It holds ${count(next.items.filter((i) => !i.deleted).length)} items and ${count(next.sales.length)} sales, and replaces everything here now.`, 'Restore', () => { state = next; blocked = ''; save(true); toast('Backup restored'); });
   } catch (err) { dlg.querySelector('.error').textContent = err.message; }
 };
@@ -407,7 +407,7 @@ $('#restore-file').onchange = async (e) => {
 const acts = {
   sell: sellForm, edit: editItem, restock: restockForm, categories: categoriesForm, settings, close, backup,
   tryit: () => { flag(NO_ACCOUNT, true); blocked = ''; location.hash = 'overview'; render(); scrollTo(0, 0); },
-  welcome: () => { flag(NO_ACCOUNT, false); render(); scrollTo(0, 0); $('.google')?.focus(); },
+  welcome: () => { if (dlg.open) close(); flag(NO_ACCOUNT, false); render(); scrollTo(0, 0); $('.google')?.focus(); },
   wipe: wipeForm, signin: signIn, signout: signOut, reload: () => location.reload(),
   install: async () => { if (!installPrompt) return installForm(); const p = installPrompt; installPrompt = null; await p.prompt(); },
   restore: () => $('#restore-file').click(),
@@ -417,7 +417,6 @@ const acts = {
   delete: (id) => ask(`Delete ${itemById(id).name}?`, 'It disappears from your items. Money from its past sales stays in your totals.', 'Delete item', () => { L.removeItem(state, id); save(); }),
   delcat: (id) => { const n = L.liveItems(state).filter((i) => i.categoryId === id).length;
     ask(`Delete ${catName(id)}?`, n ? `Its ${n} ${n === 1 ? 'item' : 'items'} will be kept and moved to "No category", along with their past sales.` : 'Any past sales in it will show under "No category".', 'Delete category', () => { L.removeCategory(state, id); save(); categoriesForm(); }); },
-  clear: () => ask('Clear the examples?', 'The made-up items and their sales go away. Anything you added yourself stays.', 'Clear examples', () => { L.removeExamples(state); filter = 'all'; search = ''; location.hash = 'items'; save(); }),
 };
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && (mode !== 'loading' || b.dataset.act === 'reload')) acts[b.dataset.act](b.dataset.id); });
 document.addEventListener('change', (e) => { if (e.target.id === 'period') { days = +e.target.value; render(); $('#period').focus(); } });

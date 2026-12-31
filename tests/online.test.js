@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const L = require('../logic.js');
+const examples = require('./examples.js');
 const now = new Date(2026, 5, 15, 14).getTime();
 const shop = () => Object.assign(L.emptyState(), {
   categories: [{ id: 'a', name: 'Drinks' }],
@@ -45,7 +46,7 @@ test('online records become a shop again; broken ones are skipped', () => {
 });
 
 test('combining keeps both shops, joins same-named categories, drops examples', () => {
-  const main = shop(), extra = L.examples(now);
+  const main = shop(), extra = examples(now);
   const drinks = extra.categories.find((c) => c.name === 'Drinks').id;
   extra.items.push({ id: 'mine', name: 'Tea', categoryId: drinks, cost: 1, price: 2, stock: 3, low: 0 }, { ...main.items[0], stock: 1 });
   L.sell(extra, { itemId: 'mine', qty: 1, price: 2, at: now });

@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const L = require('../logic.js');
+const examples = require('./examples.js');
 const now = new Date(2026, 5, 15, 14).getTime();
 const shop = () => Object.assign(L.emptyState(), {
   categories: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }],
@@ -81,7 +82,7 @@ test('deleting an item or category keeps past money', () => {
 });
 
 test('clearing examples keeps what the person added', () => {
-  const s = L.examples(now);
+  const s = examples(now);
   s.items.push({ id: 'mine', name: 'Mine', categoryId: s.categories[0].id, cost: 1, price: 2, stock: 3, low: 0, createdAt: now });
   L.sell(s, { itemId: 'mine', qty: 1, price: 2, at: now });
   L.removeExamples(s);
@@ -91,7 +92,7 @@ test('clearing examples keeps what the person added', () => {
 });
 
 test('backups round-trip and bad files are refused', () => {
-  const s = L.examples(now);
+  const s = examples(now);
   assert.deepEqual(L.parseBackup(JSON.stringify(s)), s);
   for (const t of ['', '{}', 'null', '{"version":1,"currency":"USD","categories":[],"items":[{"id":"1"}],"sales":[]}'])
     assert.throws(() => L.parseBackup(t), /not an Inventory Man backup/);

@@ -29,7 +29,7 @@
       <button class="google" data-act="signin"${ready ? '' : ' disabled'}>${google}<span>${ready || failed ? 'Sign in with Google' : 'Getting ready…'}</span></button>
       ${failed ? '<p class="fine">Google could not be reached. Check your internet connection, then <button class="plain" data-act="reload">try again</button>.</p>' : ''}
       <p class="fine">${saved || 'Your inventory stays private to your account and shows on your phone, tablet and computer.'}</p>
-      <button class="plain" data-act="tryit">${saved ? 'Continue without signing in' : 'Look around first with example items'}</button>
+      ${saved ? '<button class="plain" data-act="tryit">Continue without signing in</button>' : ''}
     </div>${picture}</section>
     <section class="points">
       <div><h2>Your own categories</h2><p>Group items your way and see how much money each group brings in.</p></div>
