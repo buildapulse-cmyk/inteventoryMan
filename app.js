@@ -93,8 +93,8 @@ function itemRows() {
   if (!list.length) return '<p class="dim">No items match.</p>';
   return `<table><thead><tr><th>Item</th><th>Category</th><th class="n">Costs you</th><th class="n">You sell at</th><th class="n">Profit each</th><th class="n">In stock</th><th></th></tr></thead><tbody>${list.slice(0, allItems ? Infinity : 60).map((i) => `<tr>
     <td class="wide"><b>${esc(i.name)}</b></td><td data-l="Category">${esc(catName(i.categoryId))}</td>
-    <td class="n" data-l="Costs you">${money(i.cost)}</td><td class="n" data-l="You sell at">${money(i.price)}</td>
-    <td class="n ${i.price < i.cost ? 'bad' : ''}" data-l="Profit each">${money(i.price - i.cost)}</td>
+    <td class="n" data-l="Costs you">${money(i.cost)}${L.packOf(i) ? `<span class="each">${money(L.packCost(i))} for ${count(i.pack)}</span>` : ''}</td><td class="n" data-l="You sell at">${money(i.price)}</td>
+    <td class="n ${i.price < i.cost ? 'bad' : ''}" data-l="Profit each">${money(i.price - i.cost)}${L.packOf(i) ? `<span class="each">${money((i.price - i.cost) * i.pack)} a pack</span>` : ''}</td>
     <td class="n" data-l="In stock">${count(i.stock)}${i.stock <= i.low ? `<span class="tag">${i.stock ? 'Low' : 'Sold out'}</span>` : ''}</td>
     <td class="wide"><div class="row"><button data-act="sell" data-id="${esc(i.id)}" aria-label="Sell ${esc(i.name)}"${i.stock ? '' : ' disabled'}>Sell</button><button data-act="restock" data-id="${esc(i.id)}" aria-label="Add stock of ${esc(i.name)}">Add stock</button><button data-act="edit" data-id="${esc(i.id)}" aria-label="Edit ${esc(i.name)}">Edit</button></div></td></tr>`).join('')}</tbody></table>${!allItems && list.length > 60 ? `<p class="dim">${count(list.length - 60)} more. Type a name above to find one, or <button class="link" data-act="allitems">show them all</button></p>` : ''}`;
 }
@@ -105,7 +105,7 @@ function items() {
   return `<div class="head"><h1>Items</h1><div class="row"><button data-act="categories">Edit categories</button><button class="main" data-act="edit">Add an item</button></div></div>
   ${live.length ? `${categoryCards('filter', filter, (id) => `${itemsIn(id)}<br>${money(earned.get(id) || 0)} in 30 days`)}
     <input class="search" id="search" type="search" placeholder="Find an item" aria-label="Find an item" value="${esc(search)}"><div id="rows">${itemRows()}</div>`
-  : `<div class="empty"><h2>${state.categories.length ? 'Add your first item' : 'Start with a category'}</h2><p class="dim">${state.categories.length ? 'Enter what it costs you and the site works out a selling price.' : 'For example Shoes, Drinks or Phone cases. Then put your items in it.'}</p>
+  : `<div class="empty"><h2>${state.categories.length ? 'Add your first item' : 'Start with a category'}</h2><p class="dim">${state.categories.length ? 'Enter what it costs you and what you sell it for, and the site works out your profit.' : 'For example Shoes, Drinks or Phone cases. Then put your items in it.'}</p>
     <button class="main" data-act="${state.categories.length ? 'edit' : 'categories'}">${state.categories.length ? 'Add an item' : 'Create a category'}</button></div>`}`;
 }
 
@@ -173,42 +173,94 @@ function ask(title, text, ok, fn) {
   openDialog(title, `<form><p>${esc(text)}</p>${actions(ok)}</form>`, () => { close(); fn(); });
 }
 
-function editItem(id, sameCategory) {
+/* Bought singly or by the bag: shows the boxes that go with the choice. Hidden boxes are switched off so they are not required. */
+const buyChoice = (pack) => `<div class="buy" role="radiogroup" aria-labelledby="buy-title"><span id="buy-title">How do you buy it?</span>
+    <label><input type="radio" name="buy" value="one"${pack ? '' : ' checked'}>One by one</label><label><input type="radio" name="buy" value="pack"${pack ? ' checked' : ''}>By the bag, box or pack</label></div>`;
+function onBuyChoice(f, changed) {
+  const show = () => dlg.querySelectorAll('[data-buy]').forEach((el) => {
+    el.hidden = el.dataset.buy !== f.buy.value;
+    el.querySelectorAll('input').forEach((x) => { x.disabled = el.hidden; });
+  });
+  f.buy.forEach((r) => { r.onchange = () => { show(); changed(); }; });
+  show();
+}
+const piecesIn = (f) => (f.buy.value === 'pack' ? +f.packs.value * +f.size.value + +(f.loose?.value || 0) : +f.stock.value);
+/* What one piece cost. The exact average cost is left alone unless the person typed a new one. */
+function typedCost(f, i) {
+  if (f.buy.value === 'pack') {
+    const size = +f.size.value, paid = +f.packcost.value;
+    return i && size === L.packOf(i) && paid === L.packCost(i) ? i.cost : paid / size;
+  }
+  return i && +f.cost.value === L.round2(i.cost) ? i.cost : +f.cost.value;
+}
+
+function editItem(id, sameCategory, buyPack) {
   const i = id ? itemById(id) : null;
   const preset = i ? i.categoryId : sameCategory !== undefined ? sameCategory : state.categories.some((c) => c.id === filter) ? filter : state.categories[0]?.id || '';
+  const pack = L.packOf(i), had = i ? i.stock : null;
   openDialog(i ? 'Edit item' : 'Add an item', `<form autocomplete="off">
     <label>Item name<input id="f-name" name="name" required maxlength="100" value="${esc(i?.name || '')}"></label>
     <label>Category<select id="f-cat" name="cat"><option value="">No category</option>${state.categories.map((c) => `<option value="${esc(c.id)}"${c.id === preset ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="+new">Create a new category…</option></select></label>
     <label id="newcat" hidden>New category name<input id="f-newcat" name="newcat" maxlength="60"></label>
-    <div class="two"><label>Costs you<input id="f-cost" name="cost" ${cents} value="${i ? L.round2(i.cost) : ''}"></label>
-    <label>You sell at<input id="f-price" name="price" ${cents} value="${i ? i.price : ''}"></label></div>
+    ${buyChoice(pack || buyPack)}
+    <div class="two"><label data-buy="one">Costs you<input id="f-cost" name="cost" ${cents} value="${i ? L.round2(i.cost) : ''}"></label>
+    <label data-buy="pack">A full pack costs you<input id="f-packcost" name="packcost" ${cents} value="${pack ? L.packCost(i) : ''}"></label>
+    <label data-buy="pack">How many are inside<input id="f-size" name="size" ${whole} min="2" value="${pack || ''}"></label>
+    <label><span data-buy="one">You sell at</span><span data-buy="pack">You sell one for</span><input id="f-price" name="price" ${cents} value="${i ? i.price : ''}"></label></div>
     <p class="sum" id="sum" aria-live="polite"></p>
-    <div class="two"><label>In stock now<input id="f-stock" name="stock" ${whole} min="0" value="${i ? i.stock : ''}"></label>
+    <div class="two"><label data-buy="one">In stock now<input id="f-stock" name="stock" ${whole} min="0" value="${i ? i.stock : ''}"></label>
+    <label data-buy="pack">Full packs you have<input id="f-packs" name="packs" ${whole} min="0" value="${pack ? Math.floor(i.stock / pack) : ''}"></label>
+    <label data-buy="pack">Plus single ones<input id="f-loose" name="loose" type="number" step="1" inputmode="numeric" min="0" placeholder="0" value="${pack ? i.stock % pack || '' : ''}"></label>
     <label>Warn me when down to<input id="f-low" name="low" ${whole} min="0" value="${i ? i.low : 5}"></label></div>
+    <p class="small dim" id="pieces" data-buy="pack" aria-live="polite"></p>
     ${actions('Save item', i ? `<button type="button" class="left" data-act="delete" data-id="${esc(i.id)}">Delete</button>` : '<button class="left" name="more" value="1">Save and add another</button>')}</form>`,
   (f, pressed) => {
     const name = f.name.value.trim(); if (!name) throw new Error('Give the item a name.');
     let categoryId = f.cat.value;
     if (categoryId === '+new') categoryId = addCategory(f.newcat.value).id;
-    // Leave the exact average cost alone unless the person typed a new one.
-    const typed = +f.cost.value, cost = i && typed === L.round2(i.cost) ? i.cost : typed;
-    const data = { name, categoryId, cost, price: L.round2(+f.price.value), stock: +f.stock.value, low: +f.low.value };
+    const cost = typedCost(f, i), size = f.buy.value === 'pack' ? +f.size.value : undefined, stock = piecesIn(f), counted = stock !== had;
+    const data = { name, categoryId, cost, price: L.round2(+f.price.value), stock, low: +f.low.value };
     // Only what the person changed in the form, so a change made meanwhile on another screen is not undone.
     if (i) {
       const live = itemById(id); if (!live || live.deleted) throw new Error('This item was deleted on another screen.');
-      const touched = { name: f.name.value !== f.name.defaultValue, categoryId: categoryId !== preset, cost: cost !== i.cost, price: data.price !== i.price, stock: f.stock.value !== f.stock.defaultValue, low: f.low.value !== f.low.defaultValue };
+      const touched = { name: f.name.value !== f.name.defaultValue, categoryId: categoryId !== preset, cost: cost !== i.cost, price: data.price !== i.price, stock: counted, low: f.low.value !== f.low.defaultValue };
       for (const k in touched) if (touched[k]) live[k] = data[k];
-    } else state.items.push({ id: L.uid(), ...data, createdAt: Date.now() });
-    close(); save(i && f.stock.value !== f.stock.defaultValue ? [id] : undefined); toast(i ? 'Item saved' : `${name} added`);
-    if (pressed?.name === 'more') { editItem(undefined, categoryId); $('#f-name').focus(); }
+      if (size !== (pack || undefined)) { if (size) live.pack = size; else delete live.pack; }
+    } else state.items.push({ id: L.uid(), ...data, ...(size && { pack: size }), createdAt: Date.now() });
+    close(); save(i && counted ? [id] : undefined); toast(i ? 'Item saved' : `${name} added`);
+    if (pressed?.name === 'more') { editItem(undefined, categoryId, size); $('#f-name').focus(); }
   });
   const f = dlg.querySelector('form').elements;
-  const sum = () => {
+  const sum = () => { if (f.buy.value === 'pack') packSum(); else oneSum(); pesewas(); };
+  const oneSum = () => {
     const has = f.cost.value !== '' && f.price.value !== '', p = +f.price.value - +f.cost.value;
     $('#sum').textContent = !has ? 'Type what one costs you and what you sell it for. You will see your profit here.'
       : p < 0 ? `You would lose ${money(-p)} on each one.` : p === 0 ? 'You make no profit at this price.' : `You make ${money(p)} on each one sold.`;
   };
-  f.cost.oninput = sum; f.price.oninput = sum;
+  const packSum = () => {
+    const size = +f.size.value, has = f.packcost.value !== '' && f.price.value !== '' && size > 1, p = L.round2(+f.price.value * size - +f.packcost.value);
+    $('#sum').textContent = !has ? 'Type what a full pack costs you, how many are inside and what you sell one for.'
+      : p < 0 ? `You would lose ${money(-p)} on a full pack.` : p === 0 ? 'You make no profit at this price.'
+      : `Sell a full pack and you make ${money(p)}. That is ${Math.abs(L.round2(p / size) * size - p) < 0.001 ? '' : 'about '}${money(p / size)} on each one.`;
+    $('#pieces').textContent = size > 1 && f.packs.value !== '' ? `That is ${count(piecesIn(f))} to sell one by one.` : '';
+  };
+  // The stock already counted is carried over when the pack size or the way of buying changes, until new numbers are typed.
+  let stock = had, inPacks = false;
+  const carry = () => {
+    if (f.buy.value === 'pack' && !inPacks && stock !== null && +f.size.value > 1) { f.packs.value = Math.floor(stock / f.size.value); f.loose.value = stock % f.size.value || ''; }
+    if (f.buy.value === 'one' && stock !== null) f.stock.value = stock;
+    sum();
+  };
+  // Typing 50 for 50 pesewas is an easy slip that would make every profit wrong.
+  const pesewas = () => {
+    const price = +f.price.value, each = f.buy.value === 'pack' ? +f.packcost.value / +f.size.value : +f.cost.value;
+    if (state.currency === 'GHS' && Number.isInteger(price) && price >= 5 && price < 100 && each > 0 && each * 10 < price) $('#sum').textContent += ` If you meant ${price} pesewas, type ${(price / 100).toFixed(2)}.`;
+  };
+  f.cost.oninput = f.price.oninput = f.packcost.oninput = sum;
+  f.stock.oninput = () => { stock = f.stock.value === '' ? null : +f.stock.value; inPacks = false; };
+  f.packs.oninput = f.loose.oninput = () => { inPacks = true; stock = +f.size.value > 1 ? piecesIn(f) : null; sum(); };
+  f.size.oninput = () => { if (inPacks) stock = piecesIn(f); carry(); };
+  onBuyChoice(f, carry);
   f.cat.onchange = () => { const n = f.cat.value === '+new'; $('#newcat').hidden = !n; f.newcat.required = n; if (n) f.newcat.focus(); };
   sum();
 }
@@ -305,16 +357,25 @@ function keepFocus(draw) {
 }
 
 function restockForm(id) {
-  const i = itemById(id);
+  const i = itemById(id), pack = L.packOf(i);
   openDialog(`Add stock: ${i.name}`, `<form autocomplete="off"><p class="dim">You have ${count(i.stock)} now.</p>
-    <div class="two"><label>How many arrived<input id="r-qty" name="qty" ${whole} min="1"></label>
-    <label>Cost of each one<input id="r-cost" name="cost" ${cents} value="${L.round2(i.cost)}"></label></div>
-    <p class="small dim">If the cost changed, the site uses the average of your old and new stock.</p>${actions('Add stock')}</form>`,
+    ${buyChoice(pack)}
+    <div class="two"><label data-buy="one">How many arrived<input id="r-qty" name="stock" ${whole} min="1"></label>
+    <label data-buy="one">Cost of each one<input id="r-cost" name="cost" ${cents} value="${L.round2(i.cost)}"></label>
+    <label data-buy="pack">How many packs arrived<input id="r-packs" name="packs" ${whole} min="1"></label>
+    <label data-buy="pack">A full pack cost you<input id="r-packcost" name="packcost" ${cents} value="${pack ? L.packCost(i) : ''}"></label>
+    <label data-buy="pack">How many are inside<input id="r-size" name="size" ${whole} min="2" value="${pack || ''}"></label></div>
+    <p class="sum" id="sum" aria-live="polite"></p>${actions('Add stock')}</form>`,
   (f) => {
-    const typed = +f.cost.value;
-    L.restock(state, { itemId: id, qty: +f.qty.value, cost: typed === L.round2(i.cost) ? i.cost : typed });
-    close(); save(); const live = itemById(id); toast(`${live.name}: ${count(live.stock)} in stock`);
+    const live = L.restock(state, { itemId: id, qty: piecesIn(f), cost: typedCost(f, i) });
+    if (f.buy.value === 'pack') live.pack = +f.size.value;
+    close(); save(); toast(`${live.name}: ${count(live.stock)} in stock`);
   });
+  const f = dlg.querySelector('form').elements;
+  const sum = () => { const n = piecesIn(f); $('#sum').textContent = n > 0 ? `This adds ${count(n)}. You will have ${count(i.stock + n)}.` : 'Type how many arrived.'; };
+  f.stock.oninput = f.packs.oninput = f.size.oninput = sum;
+  onBuyChoice(f, sum); sum();
+  (pack ? f.packs : f.stock).focus();
 }
 
 function addCategory(raw, except) {

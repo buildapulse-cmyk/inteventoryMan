@@ -10,6 +10,11 @@
 
   const emptyState = () => ({ version: 1, currency: 'GHS', currencyChosen: true, categories: [], items: [], sales: [] });
 
+  /* Some things are bought by the bag and sold one by one. item.pack is how many are inside, or missing when bought singly.
+     Stock, cost and price always count single pieces, and the cost is never rounded: 10 for a bag of 30 must give back 10. */
+  const packOf = (i) => (Number.isInteger(i?.pack) && i.pack > 1 ? i.pack : 0);
+  const packCost = (i) => round2(i.cost * packOf(i));
+
   const liveItems = (s) => s.items.filter((i) => !i.deleted);
 
   /* Finds the item, or explains why this sale cannot be made. */
@@ -171,8 +176,8 @@
     const catName = new Map(s.categories.map((c) => [c.id, c.name])), itemOf = new Map(s.items.map((i) => [i.id, i]));
     const totals = report(s, 0, now).categories;
     return [
-      { name: 'Items', cols: [col('Item', 'text', 28), col('Category', 'text', 18), col('Costs you', 'money'), col('You sell at', 'money'), col('Profit each', 'money'), col('In stock', 'int', 10), col('Warn at', 'int', 10), col('Added', 'date'), col('Note', 'text', 12), col('Item ID', 'text', 20, true)],
-        rows: s.items.map((i) => [i.name, catName.get(i.categoryId) || '', i.cost, i.price, round2(i.price - i.cost), i.stock, i.low, i.createdAt ? toExcelDate(i.createdAt) : '', i.deleted ? 'Deleted' : i.demo ? 'Example' : '', i.id]) },
+      { name: 'Items', cols: [col('Item', 'text', 28), col('Category', 'text', 18), col('Costs you', 'money'), col('You sell at', 'money'), col('Profit each', 'money'), col('In stock', 'int', 10), col('Warn at', 'int', 10), col('In a pack', 'int', 10), col('Added', 'date'), col('Note', 'text', 12), col('Item ID', 'text', 20, true)],
+        rows: s.items.map((i) => [i.name, catName.get(i.categoryId) || '', i.cost, i.price, round2(i.price - i.cost), i.stock, i.low, packOf(i) || '', i.createdAt ? toExcelDate(i.createdAt) : '', i.deleted ? 'Deleted' : i.demo ? 'Example' : '', i.id]) },
       { name: 'Sales', cols: [col('Date', 'date'), col('Item', 'text', 28), col('Category', 'text', 18), col('Sold', 'int', 10), col('Price each', 'money'), col('Cost each', 'money'), col('Total', 'money'), col('Profit', 'money'), col('Sale ID', 'text', 20, true), col('Item ID', 'text', 20, true)],
         rows: s.sales.map((x) => { const i = itemOf.get(x.itemId); return [toExcelDate(x.at), i ? i.name : 'Deleted item', (i && catName.get(i.categoryId)) || '', x.qty, x.price, x.cost, round2(x.qty * x.price), round2(x.qty * (x.price - x.cost)), x.id, x.itemId]; }) },
       { name: 'Categories', cols: [col('Category', 'text', 24), col('Sold', 'int', 10), col('Sales', 'money'), col('Profit', 'money'), col('Note', 'text', 12)],
@@ -209,6 +214,7 @@
     items.forEach((r) => {
       const name = text(r.get('Item')); if (!name) throw new Error(`In the Items sheet, row ${r.line}: the item needs a name.`);
       const i = { id: freshId(r.get('Item ID')), name, categoryId: category(r.get('Category')).id, cost: number('Items', r, 'Costs you'), price: number('Items', r, 'You sell at'), stock: number('Items', r, 'In stock', true), low: number('Items', r, 'Warn at', true, 0) };
+      const pack = number('Items', r, 'In a pack', true, 0); if (pack > 1) i.pack = pack;
       const added = r.get('Added'), note = text(r.get('Note'));
       if (typeof added === 'number') i.createdAt = fromExcelDate(added);
       if (note === 'Deleted') i.deleted = true;
@@ -284,5 +290,5 @@
     return s;
   }
 
-  return { uid, round2, emptyState, liveItems, sell, sellMany, find, undoSale, restock, removeItem, removeCategory, removeExamples, report, parseBackup, toSheets, fromSheets, dayKey, changes, assemble, combine, DAY };
+  return { uid, round2, emptyState, packOf, packCost, liveItems, sell, sellMany, find, undoSale, restock, removeItem, removeCategory, removeExamples, report, parseBackup, toSheets, fromSheets, dayKey, changes, assemble, combine, DAY };
 });
