@@ -32,6 +32,7 @@ export function signIn() {
   provider.setCustomParameters({ prompt: 'select_account' });
   return current.fa.signInWithPopup(current.auth, provider);
 }
+export const warmUp = () => { connect().catch(() => {}); };
 /* Also takes the inventory off this device. It stays in the account. */
 export async function signOut() {
   if (ready) {

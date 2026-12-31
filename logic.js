@@ -16,17 +16,42 @@
 
   const liveItems = (s) => s.items.filter((i) => !i.deleted);
 
-  function sell(s, { itemId, qty, price, at }) {
+  /* Finds the item, or explains why this sale cannot be made. */
+  function checkSale(s, { itemId, qty, price }) {
     const item = liveItems(s).find((i) => i.id === itemId);
     if (!item) throw new Error('Choose an item first.');
     if (!Number.isInteger(qty) || qty < 1) throw new Error('Enter how many you sold, 1 or more.');
     if (!(price >= 0) || !Number.isFinite(price)) throw new Error('Enter the price each one sold for.');
-    if (qty > item.stock) throw new Error(`You only have ${item.stock} of these in stock.`);
+    if (qty > item.stock) throw new Error(`You only have ${item.stock} of ${item.name} in stock.`);
+    return item;
+  }
+  function sell(s, line) {
+    const item = checkSale(s, line), { itemId, qty, price, at } = line;
     item.stock -= qty;
     // Price and cost are copied in, so changing an item later never rewrites past profit.
     const sale = { id: uid(), itemId, qty, price, cost: item.cost, at };
     s.sales.push(sale);
     return sale;
+  }
+
+  /* Several items bought together. Either all of them are sold or none. */
+  function sellMany(s, lines, at) {
+    if (!lines.length) throw new Error('Tap an item to add it to the sale.');
+    const wanted = new Map();
+    for (const l of lines) {
+      wanted.set(l.itemId, (wanted.get(l.itemId) || 0) + l.qty);
+      checkSale(s, l); checkSale(s, { ...l, qty: wanted.get(l.itemId) });
+    }
+    return lines.map((l) => sell(s, { ...l, at }));
+  }
+
+  /* Search as people type: every word may be anywhere in the name or category.
+     Names that start with the words come first, then the best sellers. */
+  function find(s, text, sold = new Map()) {
+    const words = text.toLowerCase().split(/\s+/).filter(Boolean), names = new Map(s.categories.map((c) => [c.id, c.name.toLowerCase()]));
+    const rank = (i) => { const n = i.name.toLowerCase(); return !words.length || n.startsWith(words.join(' ')) ? 0 : n.split(/\s+/).some((w) => w.startsWith(words[0])) ? 1 : 2; };
+    return liveItems(s).filter((i) => { const all = i.name.toLowerCase() + ' ' + (names.get(i.categoryId) || ''); return words.every((w) => all.includes(w)); })
+      .map((i) => [i, rank(i)]).sort(([a, x], [b, y]) => x - y || (sold.get(b.id) || 0) - (sold.get(a.id) || 0) || a.name.localeCompare(b.name)).map(([i]) => i);
   }
 
   function undoSale(s, saleId) {
@@ -87,7 +112,9 @@
     const byItem = new Map(), byCat = new Map(), total = zero();
     const itemOf = new Map(s.items.map((i) => [i.id, i]));
     s.categories.forEach((c) => byCat.set(c.id, { id: c.id, name: c.name, ...zero() }));
+    const firstSold = new Map();
     for (const x of sales) {
+      firstSold.set(x.itemId, Math.min(x.at, firstSold.get(x.itemId) ?? Infinity));
       add(total, x);
       const item = itemOf.get(x.itemId);
       if (!byItem.has(x.itemId)) byItem.set(x.itemId, { item, ...zero() });
@@ -99,7 +126,7 @@
     const best = [...byItem.values()].filter((r) => r.item && !r.item.deleted).map((r) => {
       tidy(r);
       // Speed counts from the later of the period's start and the item's first day.
-      const firstSale = Math.min(...sales.filter((x) => x.itemId === r.item.id).map((x) => x.at));
+      const firstSale = firstSold.get(r.item.id);
       const begin = Math.max(from, Math.min(r.item.createdAt ?? firstSale, firstSale));
       const span = Math.max(1, Math.round((startOfDay(now) - startOfDay(begin)) / DAY) + 1);
       r.perDay = r.units / span;
@@ -261,5 +288,5 @@
     return s;
   }
 
-  return { uid, round2, emptyState, priceFromMarkup, markupFromPrice, liveItems, sell, undoSale, restock, removeItem, removeCategory, removeExamples, report, parseBackup, toSheets, fromSheets, dayKey, changes, assemble, combine, DAY };
+  return { uid, round2, emptyState, priceFromMarkup, markupFromPrice, liveItems, sell, sellMany, find, undoSale, restock, removeItem, removeCategory, removeExamples, report, parseBackup, toSheets, fromSheets, dayKey, changes, assemble, combine, DAY };
 });

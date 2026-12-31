@@ -10,7 +10,7 @@ const PERIODS = [[7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days'],
 // Where the data is: 'guest' = this browser, 'account' = online, 'loading' = finding out.
 const SIGNED_IN = KEY + '-signed-in', NO_ACCOUNT = KEY + '-no-account', SITE = 'https://buildapulse-cmyk.github.io/inteventoryMan/';
 let mode = 'guest', cloud = null, user = null, shop = null, base = null, status = {}, slow = false, offered = false, googleFailed = false;
-let state, blocked = '', days = 30, filter = 'all', search = '', undo = null, toastTimer;
+let state, blocked = '', days = 30, filter = 'all', search = '', allItems = false, undo = null, toastTimer, newVersion = false;
 
 function load() {
   let text = null;
@@ -37,13 +37,18 @@ function save(exact) {
   render();
 }
 
-const money = (n) => new Intl.NumberFormat(undefined, { style: 'currency', currency: state.currency, currencyDisplay: 'narrowSymbol' }).format(n === 0 ? 0 : n);
+let moneyFormat = null; // slow to make, so it is kept until the currency changes
+const money = (n) => {
+  if (moneyFormat?.of !== state.currency) moneyFormat = { of: state.currency, as: new Intl.NumberFormat(undefined, { style: 'currency', currency: state.currency, currencyDisplay: 'narrowSymbol' }) };
+  return moneyFormat.as.format(n === 0 ? 0 : n);
+};
+const dayFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const count = (n) => n.toLocaleString();
 const catName = (id) => state.categories.find((c) => c.id === id)?.name || 'No category';
 const itemById = (id) => state.items.find((i) => i.id === id);
 const sortedItems = () => L.liveItems(state).sort((a, b) => a.name.localeCompare(b.name));
 const isoDay = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const page = () => (['overview', 'items', 'sales'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview');
+const page = () => (['overview', 'items', 'sales', 'sell'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview');
 const periodPicker = () => `<label class="period"><span class="small dim">Showing </span><select id="period">${PERIODS.map(([d, t]) => `<option value="${d}"${d === days ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
 const width = (v, max) => (max > 0 && v > 0 ? Math.max(1, (v / max) * 100) : 0);
 
@@ -84,39 +89,42 @@ function overview() {
 }
 
 function itemRows() {
-  const list = sortedItems().filter((i) => (filter === 'all' || i.categoryId === filter) && i.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const typed = search.trim(), list = (typed ? L.find(state, typed) : sortedItems()).filter((i) => typed || filter === 'all' || i.categoryId === filter);
   if (!list.length) return '<p class="dim">No items match.</p>';
-  return `<table><thead><tr><th>Item</th><th>Category</th><th class="n">Costs you</th><th class="n">You sell at</th><th class="n">Profit each</th><th class="n">In stock</th><th></th></tr></thead><tbody>${list.map((i) => `<tr>
+  return `<table><thead><tr><th>Item</th><th>Category</th><th class="n">Costs you</th><th class="n">You sell at</th><th class="n">Profit each</th><th class="n">In stock</th><th></th></tr></thead><tbody>${list.slice(0, allItems ? Infinity : 60).map((i) => `<tr>
     <td class="wide"><b>${esc(i.name)}</b></td><td data-l="Category">${esc(catName(i.categoryId))}</td>
     <td class="n" data-l="Costs you">${money(i.cost)}</td><td class="n" data-l="You sell at">${money(i.price)}</td>
     <td class="n ${i.price < i.cost ? 'bad' : ''}" data-l="Profit each">${money(i.price - i.cost)}</td>
     <td class="n" data-l="In stock">${count(i.stock)}${i.stock <= i.low ? `<span class="tag">${i.stock ? 'Low' : 'Sold out'}</span>` : ''}</td>
-    <td class="wide"><div class="row"><button data-act="sell" data-id="${esc(i.id)}" aria-label="Sell ${esc(i.name)}"${i.stock ? '' : ' disabled'}>Sell</button><button data-act="restock" data-id="${esc(i.id)}" aria-label="Add stock of ${esc(i.name)}">Add stock</button><button data-act="edit" data-id="${esc(i.id)}" aria-label="Edit ${esc(i.name)}">Edit</button></div></td></tr>`).join('')}</tbody></table>`;
+    <td class="wide"><div class="row"><button data-act="sell" data-id="${esc(i.id)}" aria-label="Sell ${esc(i.name)}"${i.stock ? '' : ' disabled'}>Sell</button><button data-act="restock" data-id="${esc(i.id)}" aria-label="Add stock of ${esc(i.name)}">Add stock</button><button data-act="edit" data-id="${esc(i.id)}" aria-label="Edit ${esc(i.name)}">Edit</button></div></td></tr>`).join('')}</tbody></table>${!allItems && list.length > 60 ? `<p class="dim">${count(list.length - 60)} more. Type a name above to find one, or <button class="link" data-act="allitems">show them all</button></p>` : ''}`;
 }
 function items() {
   if (filter !== 'all' && filter !== '' && !state.categories.some((c) => c.id === filter)) filter = 'all';
   const live = L.liveItems(state);
-  const chips = [['all', 'All'], ...state.categories.map((c) => [c.id, c.name]), ...(live.some((i) => !i.categoryId) ? [['', 'No category']] : [])];
+  const month = L.report(state, 30, Date.now()), earned = new Map([['all', month.total.revenue], ...month.categories.map((c) => [c.id, c.revenue])]);
   return `<div class="head"><h1>Items</h1><div class="row"><button data-act="categories">Edit categories</button><button class="main" data-act="edit">Add an item</button></div></div>
-  ${live.length ? `<div class="chips" role="group" aria-label="Show category">${chips.map(([id, t]) => `<button data-act="filter" data-id="${esc(id)}" aria-pressed="${id === filter}">${esc(t)}</button>`).join('')}</div>
+  ${live.length ? `${categoryCards('filter', filter, (id) => `${itemsIn(id)}<br>${money(earned.get(id) || 0)} in 30 days`)}
     <input class="search" id="search" type="search" placeholder="Find an item" aria-label="Find an item" value="${esc(search)}"><div id="rows">${itemRows()}</div>`
   : `<div class="empty"><h2>${state.categories.length ? 'Add your first item' : 'Start with a category'}</h2><p class="dim">${state.categories.length ? 'Enter what it costs you and the site works out a selling price.' : 'For example Shoes, Drinks or Phone cases. Then put your items in it.'}</p>
     <button class="main" data-act="${state.categories.length ? 'edit' : 'categories'}">${state.categories.length ? 'Add an item' : 'Create a category'}</button></div>`}`;
 }
 
 function sales() {
-  const list = [...state.sales].sort((a, b) => b.at - a.at), shown = list.slice(0, 200);
+  const list = [...state.sales].sort((a, b) => b.at - a.at), shown = list.slice(0, 100);
   return `<div class="head"><h1>Sales</h1><button class="main" data-act="sell">Record a sale</button></div>
   ${list.length ? `<table><thead><tr><th>Date</th><th>Item</th><th class="n">Sold</th><th class="n">Price each</th><th class="n">Total</th><th class="n">Profit</th><th></th></tr></thead><tbody>${shown.map((x) => {
     const p = x.qty * (x.price - x.cost), name = itemById(x.itemId)?.name || 'Deleted item';
-    return `<tr><td data-l="Date">${new Date(x.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</td><td><b>${esc(name)}</b></td><td class="n" data-l="Sold">${count(x.qty)}</td><td class="n" data-l="Price each">${money(x.price)}</td><td class="n" data-l="Total">${money(x.qty * x.price)}</td><td class="n ${p < 0 ? 'bad' : ''}" data-l="Profit">${money(p)}</td><td class="wide"><div class="row"><button data-act="unsell" data-id="${esc(x.id)}" aria-label="Remove sale of ${esc(name)}">Remove</button></div></td></tr>`;
-  }).join('')}</tbody></table>${list.length > shown.length ? `<p class="dim">Showing the latest 200 of ${count(list.length)} sales. All of them count in your totals.</p>` : ''}`
+    return `<tr><td data-l="Date">${dayFormat.format(x.at)}</td><td><b>${esc(name)}</b></td><td class="n" data-l="Sold">${count(x.qty)}</td><td class="n" data-l="Price each">${money(x.price)}</td><td class="n" data-l="Total">${money(x.qty * x.price)}</td><td class="n ${p < 0 ? 'bad' : ''}" data-l="Profit">${money(p)}</td><td class="wide"><div class="row"><button data-act="unsell" data-id="${esc(x.id)}" aria-label="Remove sale of ${esc(name)}">Remove</button></div></td></tr>`;
+  }).join('')}</tbody></table>${list.length > shown.length ? `<p class="dim">Showing the latest 100 of ${count(list.length)} sales. All of them count in your totals.</p>` : ''}`
   : '<div class="empty"><h2>No sales yet</h2><p class="dim">When you sell something, record it here. Stock and profit update by themselves.</p></div>'}`;
 }
 
-function render() {
+function showStatus() {
   $('#where').textContent = mode === 'account' ? (navigator.onLine === false ? 'Offline. Changes will upload when the internet is back.' : status.waiting ? 'Saving to your account…' : 'Saved to your account.')
     : mode === 'guest' ? 'Your data is saved in this browser, on this device.' : '';
+}
+function render() {
+  showStatus();
   $('#signout').hidden = mode !== 'account';
   // On the web, the inventory opens after signing in. The one exception is a browser that already holds the person's own items.
   const mine = mode === 'guest' ? L.liveItems(state).length : 0;
@@ -132,18 +140,18 @@ function render() {
     $('#main').innerHTML = `<div class="empty"><h2>Opening your inventory…</h2>${slow ? '<p class="dim">This is taking longer than usual. Check your internet connection.</p><button data-act="reload">Try again</button>' : ''}</div>`;
     return;
   }
-  const typing = document.activeElement?.id === 'search' ? $('#search').selectionStart : null;
   const p = page();
   document.querySelectorAll('nav a').forEach((a) => (a.hash === '#' + p ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   $('#notice').innerHTML = blocked ? `<div role="alert"><span>${esc(blocked)}</span></div>` : '';
-  $('#main').innerHTML = { overview, items, sales }[p]();
-  if (typing !== null && $('#search')) { $('#search').focus(); $('#search').setSelectionRange(typing, typing); }
+  document.body.classList.toggle('selling', p === 'sell');
+  keepFocus(() => { $('#main').innerHTML = { overview, items, sales, sell: sellPage }[p](); });
+  freshStart();
 }
 
 function toast(text, undoFn) {
   clearTimeout(toastTimer); undo = undoFn || null;
   $('#toast').innerHTML = `<span>${esc(text)}</span>${undo ? '<button data-act="undo">Undo</button>' : ''}`;
-  toastTimer = setTimeout(() => { $('#toast').innerHTML = ''; undo = null; }, 7000);
+  toastTimer = setTimeout(() => { $('#toast').innerHTML = ''; undo = null; freshStart(); }, 7000);
 }
 
 /* ---- Pop-up forms ---- */
@@ -153,7 +161,7 @@ function openDialog(title, body, onSubmit) {
   const form = dlg.querySelector('form');
   if (form) form.onsubmit = (e) => {
     e.preventDefault();
-    try { onSubmit(form.elements); } catch (err) { dlg.querySelector('.error').textContent = err.message; }
+    try { onSubmit(form.elements, e.submitter); } catch (err) { dlg.querySelector('.error').textContent = err.message; }
   };
   if (!dlg.open) dlg.showModal();
 }
@@ -165,9 +173,9 @@ function ask(title, text, ok, fn) {
   openDialog(title, `<form><p>${esc(text)}</p>${actions(ok)}</form>`, () => { close(); fn(); });
 }
 
-function editItem(id) {
+function editItem(id, sameCategory) {
   const i = id ? itemById(id) : null;
-  const preset = i ? i.categoryId : state.categories.some((c) => c.id === filter) ? filter : state.categories[0]?.id || '';
+  const preset = i ? i.categoryId : sameCategory !== undefined ? sameCategory : state.categories.some((c) => c.id === filter) ? filter : state.categories[0]?.id || '';
   const markup = i ? L.markupFromPrice(i.cost, i.price) : 50;
   openDialog(i ? 'Edit item' : 'Add an item', `<form autocomplete="off">
     <label>Item name<input id="f-name" name="name" required maxlength="100" value="${esc(i?.name || '')}"></label>
@@ -179,8 +187,8 @@ function editItem(id) {
     <p class="sum" id="sum" aria-live="polite"></p>
     <div class="two"><label>In stock now<input id="f-stock" name="stock" ${whole} min="0" value="${i ? i.stock : ''}"></label>
     <label>Warn me when down to<input id="f-low" name="low" ${whole} min="0" value="${i ? i.low : 5}"></label></div>
-    ${actions('Save item', i ? `<button type="button" class="left" data-act="delete" data-id="${esc(i.id)}">Delete</button>` : '')}</form>`,
-  (f) => {
+    ${actions('Save item', i ? `<button type="button" class="left" data-act="delete" data-id="${esc(i.id)}">Delete</button>` : '<button class="left" name="more" value="1">Save and add another</button>')}</form>`,
+  (f, pressed) => {
     const name = f.name.value.trim(); if (!name) throw new Error('Give the item a name.');
     let categoryId = f.cat.value;
     if (categoryId === '+new') categoryId = addCategory(f.newcat.value).id;
@@ -194,6 +202,7 @@ function editItem(id) {
       for (const k in touched) if (touched[k]) live[k] = data[k];
     } else state.items.push({ id: L.uid(), ...data, createdAt: Date.now() });
     close(); save(i && f.stock.value !== f.stock.defaultValue ? [id] : undefined); toast(i ? 'Item saved' : `${name} added`);
+    if (pressed?.name === 'more') { editItem(undefined, categoryId); $('#f-name').focus(); }
   });
   const f = dlg.querySelector('form').elements;
   const sum = () => {
@@ -208,29 +217,95 @@ function editItem(id) {
   sum();
 }
 
-function sellForm(id) {
-  const list = sortedItems().filter((i) => i.stock > 0);
-  if (!list.length) return ask('Nothing in stock', 'Add an item with some stock before recording a sale.', 'Go to items', () => { location.hash = 'items'; });
-  const first = list.find((i) => i.id === id) || list[0];
-  openDialog('Record a sale', `<form autocomplete="off">
-    <label>Item<select id="s-item" name="which">${list.map((i) => `<option value="${esc(i.id)}"${i === first ? ' selected' : ''}>${esc(i.name)} (${count(i.stock)} left)</option>`).join('')}</select></label>
-    <div class="three"><label>How many<input id="s-qty" name="qty" ${whole} min="1" value="1"></label>
-    <label>Price each<input id="s-price" name="price" ${cents} value="${first.price}"></label>
-    <label>Date<input id="s-date" name="date" type="date" required max="${isoDay(Date.now())}" value="${isoDay(Date.now())}"></label></div>
-    <p class="sum" id="sum" aria-live="polite"></p>${actions('Save sale')}</form>`,
-  (f) => {
-    const now = Date.now(), [y, m, d] = f.date.value.split('-').map(Number);
-    const at = f.date.value === isoDay(now) ? now : new Date(y, m - 1, d, 12).getTime();
+/* ---- Selling: find items, tap to add them, save once ---- */
+const basket = new Map(); // item id -> { qty, price } as typed
+let sellCat = 'all', sellSearch = '', saleDay = '', cash = '', basketOpen = false;
+const COLOURS = ['#1d5fc4', '#b8470f', '#00705a', '#855600', '#b02a6b', '#0b6b1c', '#5a3fd0', '#b3292a'];
+const colourOf = (id) => { const n = state.categories.findIndex((c) => c.id === id); return n < 0 ? '#5c5f66' : COLOURS[n % COLOURS.length]; };
+
+/* Categories as cards. note(id) is the small line under each name. */
+function categoryCards(act, chosen, note) {
+  const live = L.liveItems(state);
+  const all = [['all', 'All items'], ...state.categories.map((c) => [c.id, c.name]), ...(live.some((i) => !i.categoryId) ? [['', 'No category']] : [])];
+  return `<div class="cards" role="group" aria-label="Categories">${all.map(([id, name]) => `<button class="card" data-act="${act}" data-id="${esc(id)}" aria-pressed="${id === chosen}">
+    <span class="badge" style="background:${id === 'all' ? 'var(--brand)' : colourOf(id)}" aria-hidden="true">${id === 'all' ? '★' : esc([...name][0].toUpperCase())}</span><span><b>${esc(name)}</b><span class="small dim">${note(id)}</span></span></button>`).join('')}</div>`;
+}
+const itemsIn = (id) => { const n = L.liveItems(state).filter((i) => id === 'all' || i.categoryId === id).length; return `${count(n)} ${n === 1 ? 'item' : 'items'}`; };
+
+function sellPage() {
+  if (!L.liveItems(state).length) return `<div class="empty"><h2>Nothing to sell yet</h2><p class="dim">Add your items first, then selling them takes a tap.</p><button class="main" data-act="edit">Add an item</button></div>`;
+  if (sellCat !== 'all' && sellCat !== '' && !state.categories.some((c) => c.id === sellCat)) sellCat = 'all';
+  return `<h1 class="sr">Sell</h1><div class="till"><section class="pick">
+      <input class="find" id="find" type="search" enterkeyhint="done" autocomplete="off" placeholder="Search items" aria-label="Search items to sell" value="${esc(sellSearch)}">
+      <div id="picker">${picker()}</div></section>
+    <aside class="basket" id="basket" aria-label="This sale">${basketView()}</aside></div>`;
+}
+let soldRecently = { of: null, map: null };
+function bestSellers() { // worked out once for each version of the shop, not on every key press
+  if (soldRecently.of !== state.sales || soldRecently.n !== state.sales.length) soldRecently = { of: state.sales, n: state.sales.length, map: new Map(L.report(state, 30, Date.now()).best.map((b) => [b.item.id, b.units])) };
+  return soldRecently.map;
+}
+function matches() {
+  const typed = sellSearch.trim(), found = L.find(state, typed, bestSellers()).filter((i) => typed || sellCat === 'all' || i.categoryId === sellCat);
+  return [...found.filter((i) => i.stock > 0), ...found.filter((i) => i.stock <= 0)];
+}
+function picker() {
+  const list = matches(), shown = list.slice(0, 60), typed = sellSearch.trim();
+  return `${typed || state.categories.length === 0 ? '' : categoryCards('sellcat', sellCat, itemsIn)}
+    ${list.length ? `<div class="tiles">${shown.map((i) => { const n = basket.get(i.id); return `<div class="tile${n ? ' in' : ''}" style="--c:${colourOf(i.categoryId)}">
+      <button class="add" data-act="add" data-id="${esc(i.id)}"${i.stock > 0 ? '' : ' disabled'}><b>${esc(i.name)}</b><span>${money(i.price)}</span><span class="small ${i.stock <= i.low ? 'bad' : 'dim'}">${i.stock > 0 ? count(i.stock) + ' left' : 'Sold out'}</span></button>
+      ${n ? `<span class="n-in"><button data-act="less" data-id="${esc(i.id)}" aria-label="One less ${esc(i.name)}">−</button><span aria-label="In this sale">${esc(n.qty || 0)}</span></span>` : ''}</div>`; }).join('')}</div>
+      ${list.length > shown.length ? `<p class="dim">${count(list.length - shown.length)} more. Type a name to find them.</p>` : ''}`
+    : `<p class="dim">No item matches "${esc(typed)}".</p>`}`;
+}
+const basketSum = () => { let n = 0, total = 0; for (const b of basket.values()) { n += +b.qty || 0; total += (+b.qty || 0) * (+b.price || 0); } return { n, total: L.round2(total) }; };
+function basketView() {
+  const { n, total } = basketSum(), today = isoDay(Date.now());
+  return `<div class="lines${basketOpen ? ' open' : ''}"><div class="head"><h2>This sale</h2>${basket.size ? '<button class="link" data-act="emptybasket">Clear</button>' : ''}</div>
+    ${basket.size ? `<ul>${[...basket].map(([id, b]) => { const i = itemById(id), e = esc(id), name = esc(i?.name || 'Deleted item'); return `<li><div class="name"><b>${name}</b><span class="n" id="line-${e}">${money((+b.qty || 0) * (+b.price || 0))}</span></div>
+      <div class="row"><button data-act="less" data-id="${e}" aria-label="One less ${name}">−</button><input class="qty" id="qty-${e}" data-line="qty" data-id="${e}" type="number" inputmode="numeric" min="1" step="1" value="${esc(b.qty)}" aria-label="How many ${name}"><button data-act="add" data-id="${e}" aria-label="One more ${name}">+</button>
+      <span class="dim">at</span><input class="each" id="price-${e}" data-line="price" data-id="${e}" type="number" inputmode="decimal" min="0" step="any" value="${esc(b.price)}" aria-label="Price of each ${name}"></div></li>`; }).join('')}</ul>
+      <div class="two"><label>Cash given<input id="cash" type="number" inputmode="decimal" min="0" step="any" placeholder="Optional" value="${esc(cash)}"></label><label>Date<input id="sale-day" type="date" max="${today}" value="${saleDay || today}"></label></div><p id="change" class="change" aria-live="polite">${change()}</p>`
+    : '<p class="dim">Tap an item to add it.</p>'}</div>
+    <div class="pay"${basket.size ? '' : ' hidden'}><p class="error" id="sale-error" role="alert"></p><button class="total" data-act="basket" aria-expanded="${basketOpen}"><span class="small" id="sale-count">${count(n)} ${n === 1 ? 'item' : 'items'}</span><b id="sale-total">${money(total)}</b></button><button class="main" data-act="finish">Save sale</button></div>`;
+}
+function change() {
+  if (cash === '') return '';
+  const left = L.round2(+cash - basketSum().total);
+  return left < 0 ? `${money(-left)} still to pay` : `Give back ${money(left)}`;
+}
+function drawSale() { if (page() !== 'sell' || !$('#picker')) return render(); const at = $('.cards')?.scrollLeft; keepFocus(() => { $('#picker').innerHTML = picker(); $('#basket').innerHTML = basketView(); }); if (at) $('.cards')?.scrollTo(at, 0); }
+function readyToSearch() { if (matchMedia('(pointer:fine)').matches) $('#find')?.focus({ preventScroll: true }); } // on a phone this would pop the keyboard up over the items
+
+function addToSale(id) {
+  const i = itemById(id); if (!i) return;
+  const line = basket.get(id), n = (line ? +line.qty || 0 : 0) + 1;
+  if (n > i.stock) return toast(i.stock > 0 ? `Only ${count(i.stock)} of ${i.name} left` : `${i.name} is sold out`);
+  basket.set(id, line ? { ...line, qty: String(n) } : { qty: '1', price: String(i.price) });
+  if (page() !== 'sell') { location.hash = 'sell'; return; }
+  const searched = sellSearch !== ''; sellSearch = ''; if ($('#find')) $('#find').value = '';
+  drawSale(); if (searched) readyToSearch();
+}
+function finishSale() {
+  try {
+    const now = Date.now(), today = isoDay(now), [y, m, d] = (saleDay || today).split('-').map(Number);
+    const at = !saleDay || saleDay === today ? now : new Date(y, m - 1, d, 12).getTime();
     if (!(at >= 0) || at > now) throw new Error('Choose today or an earlier date.');
-    const sale = L.sell(state, { itemId: f.which.value, qty: +f.qty.value, price: L.round2(+f.price.value), at });
-    close(); save();
-    toast(`Sold ${count(sale.qty)} × ${itemById(sale.itemId).name}`, () => L.undoSale(state, sale.id));
-  });
-  const f = dlg.querySelector('form').elements;
-  const sum = () => { const i = itemById(f.which.value), q = +f.qty.value, p = +f.price.value; $('#sum').textContent = `Total ${money(q * p)}, profit ${money(q * (p - i.cost))}`; };
-  f.which.onchange = () => { f.price.value = itemById(f.which.value).price; sum(); };
-  f.qty.oninput = sum; f.price.oninput = sum; sum();
-  f.qty.focus(); f.qty.select();
+    const { total } = basketSum();
+    const made = L.sellMany(state, [...basket].map(([itemId, b]) => ({ itemId, qty: +b.qty, price: b.price === '' ? NaN : L.round2(+b.price) })), at);
+    emptySale(); save(); scrollTo(0, 0); readyToSearch();
+    toast(`Sale saved: ${money(total)}`, () => made.forEach((x) => L.undoSale(state, x.id)));
+  } catch (err) { $('#sale-error').textContent = err.message; }
+}
+function emptySale() { basket.clear(); cash = ''; saleDay = ''; basketOpen = false; sellSearch = ''; }
+
+/* Redraws without losing the box the person is typing in. */
+function keepFocus(draw) {
+  const el = document.activeElement, id = el?.id, spot = el?.selectionStart;
+  draw();
+  if (!id || document.activeElement?.id === id || !/^(INPUT|SELECT)$/.test(el.tagName)) return;
+  const again = document.getElementById(id);
+  if (again) { again.focus({ preventScroll: true }); try { if (spot !== null) again.setSelectionRange(spot, spot); } catch {} }
 }
 
 function restockForm(id) {
@@ -283,7 +358,7 @@ function wipe() {
   const currency = state.currency;
   // Includes any unreadable copies that were set aside.
   try { Object.keys(localStorage).filter((k) => k === KEY || k.startsWith(KEY + '-unreadable-')).forEach((k) => localStorage.removeItem(k)); } catch {}
-  state = { ...L.emptyState(), currency }; blocked = ''; filter = 'all'; search = '';
+  emptySale(); state = { ...L.emptyState(), currency }; blocked = ''; filter = 'all'; search = '';
   close(); location.hash = 'items';
   if (mode === 'account') { keepGuest(state); base = copy(state); shop.wipe(currency).catch(notSaved); render(); } else save(); toast('All data cleared');
 }
@@ -307,6 +382,7 @@ async function startOnline() {
   if (wasSignedIn()) { mode = 'loading'; setTimeout(() => { slow = true; if (mode === 'loading') render(); }, 12000); }
   try {
     const c = await import('./cloud.js');
+    if (wasSignedIn()) c.warmUp(); // fetch sign-in and storage together, not one after the other
     await c.watchUser((u) => {
       if (user && u?.uid !== user.uid) { if (!u) remember(false); return location.reload(); } // signed out, here or in another tab
       if (u) { if (!user) openAccount(u); } else { remember(false); if (mode === 'loading') useBrowser(); }
@@ -325,7 +401,9 @@ async function openAccount(u) {
         if (info.confirmed && !creating) { creating = true; shop.push({ ...s, currencyChosen: false }, { ...s, currency: load().currency }).catch(failed); }
         return;
       }
-      state = s; base = copy(s); mode = 'account'; render();
+      const first = mode !== 'account', same = !first && JSON.stringify(s) === JSON.stringify(state);
+      state = s; base = copy(s); mode = 'account';
+      if (same) showStatus(); else { render(); if (first && page() === 'sell') readyToSearch(); } // most updates only say "saved", so leave the page alone
       if (info.confirmed && !offered) { offered = true; offerGuest(); }
     }, failed));
   } catch (e) { failed(e); }
@@ -382,7 +460,17 @@ function installForm() {
 }
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; showInstall(); });
 window.addEventListener('appinstalled', () => { installPrompt = null; $('#install').hidden = true; toast('Saved as an app'); });
-if (onWeb && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (onWeb && 'serviceWorker' in navigator) {
+  // The site opens from the copy on the device, which is instant. When a newer version has arrived, switch to it.
+  const updating = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (updating) { newVersion = true; freshStart(); } });
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+/* Never in the middle of a sale, a form or typing. */
+function freshStart() {
+  if (!newVersion || dlg.open || basket.size || undo || (document.activeElement?.tagName === 'INPUT' && document.activeElement.value)) return;
+  newVersion = false; location.reload();
+}
 
 function backup() {
   const a = document.createElement('a');
@@ -406,13 +494,20 @@ $('#restore-file').onchange = async (e) => {
 };
 
 const acts = {
-  sell: sellForm, edit: editItem, restock: restockForm, categories: categoriesForm, settings, close, backup,
+  sell: (id) => { if (id) return addToSale(id); if (page() === 'sell') $('#find')?.focus(); else location.hash = 'sell'; },
+  add: addToSale, finish: finishSale,
+  less: (id) => { const b = basket.get(id); if (!b) return; if (+b.qty > 1) b.qty = String(+b.qty - 1); else basket.delete(id); drawSale(); },
+  sellcat: (id) => { sellCat = id; drawSale(); },
+  basket: () => { basketOpen = !basketOpen; drawSale(); },
+  emptybasket: () => { emptySale(); drawSale(); },
+  edit: (id) => editItem(id), restock: restockForm, categories: categoriesForm, settings, close, backup,
   tryit: () => { flag(NO_ACCOUNT, true); blocked = ''; location.hash = 'overview'; render(); scrollTo(0, 0); },
   welcome: () => { if (dlg.open) close(); flag(NO_ACCOUNT, false); render(); scrollTo(0, 0); $('.google')?.focus(); },
   wipe: wipeForm, signin: signIn, signout: signOut, reload: () => location.reload(),
   install: async () => { if (!installPrompt) return installForm(); const p = installPrompt; installPrompt = null; await p.prompt(); },
   restore: () => $('#restore-file').click(),
-  filter: (id) => { filter = id; render(); },
+  allitems: () => { allItems = true; $('#rows').innerHTML = itemRows(); },
+  filter: (id) => { filter = id; search = ''; allItems = false; render(); },
   undo: () => { const fn = undo; toast('Undone'); if (fn) { fn(); save(); } },
   unsell: (id) => { const x = state.sales.find((s) => s.id === id); ask('Remove this sale?', `The ${count(x.qty)} sold will go back into stock.`, 'Remove sale', () => { L.undoSale(state, id); save(); }); },
   delete: (id) => ask(`Delete ${itemById(id).name}?`, 'It disappears from your items. Money from its past sales stays in your totals.', 'Delete item', () => { L.removeItem(state, id); save(); }),
@@ -421,8 +516,26 @@ const acts = {
 };
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && (mode !== 'loading' || b.dataset.act === 'reload')) acts[b.dataset.act](b.dataset.id); });
 document.addEventListener('change', (e) => { if (e.target.id === 'period') { days = +e.target.value; render(); $('#period').focus(); } });
-document.addEventListener('input', (e) => { if (e.target.id === 'search') { search = e.target.value; $('#rows').innerHTML = itemRows(); } });
-window.addEventListener('hashchange', () => { render(); scrollTo(0, 0); $('#main').focus({ preventScroll: true }); });
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (el.id === 'search') { search = el.value; $('#rows').innerHTML = itemRows(); }
+  if (el.id === 'find') { sellSearch = el.value; $('#picker').innerHTML = picker(); }
+  if (el.id === 'sale-day') saleDay = el.value;
+  if (el.id === 'cash') cash = el.value;
+  if (el.dataset.line) { const b = basket.get(el.dataset.id); b[el.dataset.line] = el.value; $('#line-' + el.dataset.id).textContent = money((+b.qty || 0) * (+b.price || 0)); }
+  if (el.dataset.line || el.id === 'cash') {
+    const { n, total } = basketSum();
+    $('#sale-count').textContent = `${count(n)} ${n === 1 ? 'item' : 'items'}`; $('#sale-total').textContent = money(total); $('#change').textContent = change(); $('#sale-error').textContent = '';
+  }
+});
+// Enter adds the first match, so a sale can be typed without touching the mouse.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.target.id !== 'find' || e.isComposing) return;
+  e.preventDefault();
+  const first = sellSearch.trim() && matches().find((i) => i.stock > 0);
+  if (first) { addToSale(first.id); $('#find')?.focus(); }
+});
+window.addEventListener('hashchange', () => { render(); scrollTo(0, 0); $('#main').focus({ preventScroll: true }); if (page() === 'sell') readyToSearch(); });
 // Two tabs open: pick up what the other one saved, so neither overwrites the other.
 window.addEventListener('storage', (e) => { if (mode === 'guest' && e.key === KEY && e.newValue) { if (dlg.open) close(); state = load(); render(); } });
 

@@ -1,11 +1,21 @@
-/* Keeps a copy of the site so the app opens without internet. The newest version wins when online. */
-const CACHE = 'inventory-man-files-4';
+/* Opens the site from the copy on the device, so it starts at once, also without internet.
+   VERSION changes with every release (node release.js). The browser then fetches the whole new set in the
+   background, and the page switches to it when nobody is in the middle of something. */
+const VERSION = '2a86baff01';
+const CACHE = 'inventory-man-files-' + VERSION;
 // Google's Firebase code. The version is in the address, so a saved copy never goes stale.
 const SDK = 'https://www.gstatic.com/firebasejs/13.5.1/', SDK_CACHE = 'inventory-man-sdk-13.5.1';
-const FILES = ['./', 'index.html', 'style.css', 'logic.js', 'xlsx.js', 'cloud.js', 'welcome.js', 'app.js', 'manifest.webmanifest', 'icons/logo.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const FILES = ['./', 'style.css', 'logic.js', 'xlsx.js', 'cloud.js', 'welcome.js', 'app.js', 'manifest.webmanifest', 'icons/logo.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', (e) => {
   self.skipWaiting();
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)));
+  e.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await Promise.all(FILES.map(async (f) => {
+      const res = await fetch(`${f}?v=${VERSION}`, { cache: 'reload' });
+      if (!res.ok) throw new Error(f);
+      await cache.put(new URL(f, self.location).href, res);
+    }));
+  })());
   caches.open(SDK_CACHE).then((c) => c.addAll(['app', 'auth', 'firestore'].map((n) => `${SDK}firebase-${n}.js`))).catch(() => {});
 });
 self.addEventListener('activate', (e) => {
@@ -23,16 +33,6 @@ self.addEventListener('fetch', (e) => {
     return res;
   })());
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  e.respondWith((async () => {
-    const cache = await caches.open(CACHE);
-    try {
-      const res = await fetch(e.request, { cache: 'no-cache', signal: AbortSignal.timeout(5000) });
-      if (res.ok) await cache.put(url.origin + url.pathname, res.clone());
-      return res;
-    } catch (err) {
-      const saved = await cache.match(url.origin + url.pathname);
-      if (saved) return saved;
-      throw err;
-    }
-  })());
+  const key = url.origin + url.pathname.replace(/index\.html$/, '');
+  e.respondWith(caches.open(CACHE).then((c) => c.match(key)).then((saved) => saved || fetch(e.request)));
 });
