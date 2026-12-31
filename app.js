@@ -117,6 +117,7 @@ function sales() {
 function render() {
   $('#where').textContent = mode === 'account' ? (navigator.onLine === false ? 'Offline. Changes will upload when the internet is back.' : status.waiting ? 'Saving to your account…' : 'Saved to your account.')
     : mode === 'guest' ? 'Your data is saved in this browser, on this device.' : '';
+  $('#signout').hidden = mode !== 'account';
   // On the web, the inventory opens after signing in. The one exception is a browser that already holds the person's own items.
   const mine = mode === 'guest' ? L.liveItems(state).length : 0;
   const welcome = mode === 'guest' && onWeb && !user && !(mine && flag(NO_ACCOUNT));
@@ -362,8 +363,8 @@ async function signIn() {
   }
 }
 async function signOut() {
-  if (status.waiting) { dlg.querySelector('.error').textContent = 'Some changes have not been uploaded yet. Connect to the internet first, or they would be lost.'; return; }
-  shop.close(); mode = 'loading'; close(); render();
+  if (status.waiting) { const why = 'Some changes have not been uploaded yet. Connect to the internet first, or they would be lost.'; if (dlg.open) dlg.querySelector('.error').textContent = why; else toast(why); return; }
+  shop.close(); mode = 'loading'; if (dlg.open) close(); render();
   try { await cloud.signOut(); remember(false); } catch {}
   location.reload();
 }

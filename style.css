@@ -26,6 +26,9 @@ button.main{background:var(--brand);border-color:var(--brand);color:#fff;font-we
 button.main:hover{background:#173f9d}
 button.sell{background:#fff;color:#163c96;border:0;font-weight:600}
 button.sell:hover{background:#e3ebff}
+.out{background:none;color:#fff;border-color:#ffffff80}
+.out:hover{background:#ffffff22}
+.top .out{margin-left:-16px}
 button.link{border:0;background:none;color:var(--link);text-decoration:underline;padding-inline:4px}
 :focus-visible{outline:3px solid var(--profit);outline-offset:2px}
 input,select{width:100%;min-height:44px;padding:8px 12px;border:1px solid light-dark(#8b8f97,#74777d);border-radius:8px;background:var(--bg)}
@@ -169,3 +172,4 @@ button.plain:hover{background:none;text-decoration-thickness:2px}
   .points{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:480px){.google{width:100%;justify-content:center}}
+@media(max-width:600px){.top{flex-wrap:nowrap;gap:8px}.brand{font-size:17px;flex:1;white-space:nowrap}.top .sell,.top .out{padding-inline:11px;font-size:15px;white-space:nowrap}.top .out{margin-left:0}}
