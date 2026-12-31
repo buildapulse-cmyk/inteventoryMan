@@ -1,3 +1,4 @@
+'use strict'; // also keeps the functions below from replacing the browser's own, such as window.open
 /* The pages: reads and saves the data, draws the screens, handles the buttons. */
 {
 const L = window.Logic, KEY = 'inventory-man';
@@ -140,7 +141,7 @@ function toast(text, undoFn) {
 
 /* ---- Pop-up forms ---- */
 const dlg = $('#dialog');
-function open(title, body, onSubmit) {
+function openDialog(title, body, onSubmit) {
   dlg.innerHTML = `<h2 id="dialog-title">${esc(title)}</h2>${body}`;
   const form = dlg.querySelector('form');
   if (form) form.onsubmit = (e) => {
@@ -154,14 +155,14 @@ const actions = (ok, left = '') => `<p class="error" role="alert"></p><div class
 const cents = 'type="number" min="0" step="any" inputmode="decimal" required';
 const whole = 'type="number" step="1" inputmode="numeric" required';
 function ask(title, text, ok, fn) {
-  open(title, `<form><p>${esc(text)}</p>${actions(ok)}</form>`, () => { close(); fn(); });
+  openDialog(title, `<form><p>${esc(text)}</p>${actions(ok)}</form>`, () => { close(); fn(); });
 }
 
 function editItem(id) {
   const i = id ? itemById(id) : null;
   const preset = i ? i.categoryId : state.categories.some((c) => c.id === filter) ? filter : state.categories[0]?.id || '';
   const markup = i ? L.markupFromPrice(i.cost, i.price) : 50;
-  open(i ? 'Edit item' : 'Add an item', `<form autocomplete="off">
+  openDialog(i ? 'Edit item' : 'Add an item', `<form autocomplete="off">
     <label>Item name<input id="f-name" name="name" required maxlength="100" value="${esc(i?.name || '')}"></label>
     <label>Category<select id="f-cat" name="cat"><option value="">No category</option>${state.categories.map((c) => `<option value="${esc(c.id)}"${c.id === preset ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="+new">Create a new category…</option></select></label>
     <label id="newcat" hidden>New category name<input id="f-newcat" name="newcat" maxlength="60"></label>
@@ -204,7 +205,7 @@ function sellForm(id) {
   const list = sortedItems().filter((i) => i.stock > 0);
   if (!list.length) return ask('Nothing in stock', 'Add an item with some stock before recording a sale.', 'Go to items', () => { location.hash = 'items'; });
   const first = list.find((i) => i.id === id) || list[0];
-  open('Record a sale', `<form autocomplete="off">
+  openDialog('Record a sale', `<form autocomplete="off">
     <label>Item<select id="s-item" name="which">${list.map((i) => `<option value="${esc(i.id)}"${i === first ? ' selected' : ''}>${esc(i.name)} (${count(i.stock)} left)</option>`).join('')}</select></label>
     <div class="three"><label>How many<input id="s-qty" name="qty" ${whole} min="1" value="1"></label>
     <label>Price each<input id="s-price" name="price" ${cents} value="${first.price}"></label>
@@ -227,7 +228,7 @@ function sellForm(id) {
 
 function restockForm(id) {
   const i = itemById(id);
-  open(`Add stock: ${i.name}`, `<form autocomplete="off"><p class="dim">You have ${count(i.stock)} now.</p>
+  openDialog(`Add stock: ${i.name}`, `<form autocomplete="off"><p class="dim">You have ${count(i.stock)} now.</p>
     <div class="two"><label>How many arrived<input id="r-qty" name="qty" ${whole} min="1"></label>
     <label>Cost of each one<input id="r-cost" name="cost" ${cents} value="${L.round2(i.cost)}"></label></div>
     <p class="small dim">If the cost changed, the site uses the average of your old and new stock.</p>${actions('Add stock')}</form>`,
@@ -246,7 +247,7 @@ function addCategory(raw, except) {
   const c = { id: L.uid(), name }; state.categories.push(c); return c;
 }
 function categoriesForm() {
-  open('Categories', `<ul class="catlist">${state.categories.map((c) => `<li><input value="${esc(c.name)}" data-cat="${esc(c.id)}" maxlength="60" aria-label="Category name"><button data-act="delcat" data-id="${esc(c.id)}" aria-label="Delete ${esc(c.name)}">Delete</button></li>`).join('')}</ul>
+  openDialog('Categories', `<ul class="catlist">${state.categories.map((c) => `<li><input value="${esc(c.name)}" data-cat="${esc(c.id)}" maxlength="60" aria-label="Category name"><button data-act="delcat" data-id="${esc(c.id)}" aria-label="Delete ${esc(c.name)}">Delete</button></li>`).join('')}</ul>
     <form autocomplete="off"><label>New category<input id="c-new" name="name" required maxlength="60" placeholder="For example: Shoes"></label>
     <p class="error" role="alert"></p><div class="actions"><button type="button" data-act="close">Done</button><button class="main">Add category</button></div></form>`,
   (f) => { addCategory(f.name.value); save(); categoriesForm(); $('#c-new').focus(); });
@@ -258,7 +259,7 @@ function categoriesForm() {
 
 function settings() {
   const list = CURRENCIES.includes(state.currency) ? CURRENCIES : [state.currency, ...CURRENCIES];
-  open('Backup and settings', `<form><label>Currency<select id="set-cur" name="cur">${list.map((c) => `<option${c === state.currency ? ' selected' : ''}>${c}</option>`).join('')}</select></label>
+  openDialog('Backup and settings', `<form><label>Currency<select id="set-cur" name="cur">${list.map((c) => `<option${c === state.currency ? ' selected' : ''}>${c}</option>`).join('')}</select></label>
     ${mode === 'account' ? `<div class="danger"><p>Signed in as <b>${esc(user.email)}</b><br><span class="small dim">Your inventory is online and shows on every device where you sign in.</span></p><button type="button" data-act="signout">Sign out</button></div>`
     : `<p>Your data lives only in this browser. ${onWeb ? 'Sign in with Google to see it on all your devices.' : `To see it on all your devices, download a backup here, then open <a href="${SITE}">the online version</a>, sign in and restore it there.`}</p>`}
     <p>You can also download an Excel backup to keep.</p>
@@ -267,7 +268,7 @@ function settings() {
   (f) => { state.currency = f.cur.value; state.currencyChosen = true; close(); save(); });
 }
 function wipeForm() {
-  open('Clear all data?', `<form><p>This permanently deletes ${count(L.liveItems(state).length)} items, ${count(state.categories.length)} categories and ${count(state.sales.length)} sales ${mode === 'account' ? 'from your account, on every device' : 'from this browser'}. It cannot be undone.</p>
+  openDialog('Clear all data?', `<form><p>This permanently deletes ${count(L.liveItems(state).length)} items, ${count(state.categories.length)} categories and ${count(state.sales.length)} sales ${mode === 'account' ? 'from your account, on every device' : 'from this browser'}. It cannot be undone.</p>
     <p>If you might want them later, download a backup first.</p><div><button type="button" data-act="backup">Download Excel backup</button></div>
     <p class="error" role="alert"></p><div class="actions"><button type="button" data-act="close">Cancel</button><button class="main red">Delete everything</button></div></form>`, wipe);
 }
@@ -331,7 +332,7 @@ function offerGuest() {
   if (guest) L.removeExamples(guest);
   if (!guest || !(guest.items.length || guest.categories.length || guest.sales.length)) return keepGuest(L.emptyState());
   const n = L.liveItems(guest).length;
-  open('Add what is in this browser?', `<form><p>This browser has ${count(n)} ${n === 1 ? 'item' : 'items'} and ${count(guest.sales.length)} ${guest.sales.length === 1 ? 'sale' : 'sales'} from before you signed in. Add them to your account so they show on all your devices?</p>
+  openDialog('Add what is in this browser?', `<form><p>This browser has ${count(n)} ${n === 1 ? 'item' : 'items'} and ${count(guest.sales.length)} ${guest.sales.length === 1 ? 'sale' : 'sales'} from before you signed in. Add them to your account so they show on all your devices?</p>
     <p class="error" role="alert"></p><div class="actions"><button type="button" data-act="close">Not now</button><button class="main">Add them</button></div></form>`, () => {
     const from = base; state = L.combine(state, guest); base = copy(state); close(); render();
     // The browser's copy goes only after the server has everything.
@@ -364,7 +365,7 @@ const onWeb = location.protocol.startsWith('http');
 function showInstall() { $('#install').hidden = !onWeb || isApp(); }
 function installForm() {
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  open('Save as an app', `<p style="margin-top:12px">${ios ? 'Tap the Share button in your browser, then choose <b>Add to Home Screen</b>.' : 'Open your browser\'s menu and choose <b>Install app</b> or <b>Add to Home screen</b>. If you don\'t see it, try Chrome or Edge.'}</p>
+  openDialog('Save as an app', `<p style="margin-top:12px">${ios ? 'Tap the Share button in your browser, then choose <b>Add to Home Screen</b>.' : 'Open your browser\'s menu and choose <b>Install app</b> or <b>Add to Home screen</b>. If you don\'t see it, try Chrome or Edge.'}</p>
     <div class="actions" style="margin-top:20px"><button class="main" data-act="close">OK</button></div>`);
 }
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; showInstall(); });
